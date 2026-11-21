@@ -1,0 +1,1975 @@
+// Zoey's Runway v3 — Main Controller, Mobbin-Inspired Studio UI, State Machine & Career Loop
+import {
+  COLORS, DRESSCOL, SHOECOL, HAIRCOL, STREAKCOL, EYECOL, SKINCOL,
+  PATTERNS, FITN, SHOEN, ACC_LIST, ACCN, THEMES, RIVALS, VENUES, LOCKED,
+  DEF_LOOK, CHARACTERS, PETS, EXPRESSIONS
+} from "./catalog.js";
+import { compositeDoll, preloadDollAssets, isDollReady } from "./dollEngine.js";
+import {
+  unlockAudio, ding, sparkleChime, fanfare, applause, say,
+  setMuted, isMuted, haptic, stopRunwayMusic,
+  DJ_TRACKS, setTrack, getTrack, popNote, petChirp, wheelTick
+} from "./audio.js";
+import { Runway3D } from "./runway3d.js";
+import {
+  exportMagazineCoverPNG, exportRunwayHighlightVideo,
+  BOOTH_FRAMES, renderPhotoBoothCanvas, downloadPhotoBoothPNG
+} from "./exporter.js";
+
+const $ = id => document.getElementById(id);
+const rand = arr => arr[Math.floor(Math.random() * arr.length)];
+const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const clone = obj => JSON.parse(JSON.stringify(obj));
+
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
+  $(id).classList.add("on");
+}
+
+// ---------- Persistent State (Per-Character Saved Looks!) ----------
+const SAVE_KEY = "zoeyRunway4";
+let S = {
+  venue: 0, wins: 0, stars: 6, trophies: [], unlocked: [],
+  legend: false, charId: "zoey", looks: {}, lastTheme: "", lookbook: []
+};
+try {
+  const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem("zoeyRunway3") || localStorage.getItem("zoeyRunway2");
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    S = Object.assign(S, parsed);
+    if (parsed.look && (!S.looks || !S.looks.zoey)) {
+      S.looks = S.looks || {};
+      S.looks.zoey = parsed.look;
+    }
+  }
+} catch (_) {}
+
+function curChar() {
+  return CHARACTERS.find(c => c.id === S.charId) || CHARACTERS[0];
+}
+
+function loadCharLook(charId) {
+  const ch = CHARACTERS.find(c => c.id === charId) || CHARACTERS[0];
+  const saved = (S.looks && S.looks[ch.id]) || {};
+  const merged = Object.assign(clone(DEF_LOOK), clone(ch.starter), clone(saved));
+  if (merged.pat && merged.pat.length === 3) merged.pat = [merged.pat[2], merged.pat[1]];
+  return merged;
+}
+
+const zoey = loadCharLook(S.charId);
+
+let theme = THEMES[0];
+let rival = RIVALS[0];
+let cpu = null;
+let lastScore = 29;
+let runwayHype = 15;
+let poppedStarsCount = 0;
+let activeStamp = null; // null | "💖" | "⭐" | "🦋" | "🌸" | "💎" | "🌈"
+let activeBoothFrame = "hearts";
+let starSpawnTimer = null;
+let undoStack = [];
+let peekingBare = false;
+let currentTab = "makeup";
+let currentSub = "lips";
+let runwayAbort = false;
+
+const runway3d = new Runway3D($("screen-runway"));
+
+function saveState() {
+  S.looks = S.looks || {};
+  S.looks[curChar().id] = clone(zoey);
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (_) {}
+}
+
+function selectCharacter(charId, announce = true) {
+  saveState();
+  S.charId = charId;
+  const fresh = loadCharLook(charId);
+  Object.keys(zoey).forEach(k => delete zoey[k]);
+  Object.assign(zoey, fresh);
+  undoStack = [];
+  saveState();
+  refreshZoey(false);
+  renderTitleChars();
+  renderTestChars();
+  if ($("screen-studio").classList.contains("on")) renderTray();
+  if ($("screen-runway").classList.contains("on")) {
+    $("walkerName").textContent = curChar().name + (runwayAbort ? " (Walk Loop)" : "");
+    runway3d.setPerformerLook(zoey);
+  }
+  if (announce) {
+    sparkleChime();
+    showShadeToast(curChar().emoji + " Playing as " + curChar().name + "!");
+    say("Starring " + curChar().name + "!");
+  }
+}
+
+function curVenue() {
+  return VENUES[Math.min(S.venue, VENUES.length - 1)];
+}
+
+function pushUndo() {
+  undoStack.push(clone(zoey));
+  if (undoStack.length > 25) undoStack.shift();
+}
+
+// ---------- Live Doll Rendering + Realistic Blink Loop ----------
+let blinkAmount = 0;
+
+function getDisplayLook() {
+  if (!peekingBare) return zoey;
+  return Object.assign(clone(zoey), {
+    lips: null, shadow: null, blush: null, highlighter: false,
+    linerStyle: "none", lashStyle: "natural", glit: false, frk: false,
+    gem: false, hearts: false, stickers: false, butterflyCheek: false, undereyeGlam: false
+  });
+}
+
+function refreshZoey(save = true) {
+  if (!isDollReady()) return;
+  compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount);
+  if (save) saveState();
+}
+
+// Natural periodic blink in the studio (Rive-style life!)
+function scheduleBlink() {
+  const delay = 2600 + Math.random() * 2600;
+  setTimeout(() => {
+    if ($("screen-studio").classList.contains("on") && isDollReady()) {
+      const start = performance.now();
+      const dur = 190;
+      const step = now => {
+        const p = Math.min(1, (now - start) / dur);
+        blinkAmount = Math.sin(p * Math.PI);
+        compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount);
+        if (p < 1) requestAnimationFrame(step);
+        else { blinkAmount = 0; compositeDoll($("studioCanvas"), getDisplayLook(), 0); }
+      };
+      requestAnimationFrame(step);
+    }
+    scheduleBlink();
+  }, delay);
+}
+scheduleBlink();
+
+// Sparkle brush feedback right where makeup/clothes apply!
+let toastTimer = null;
+function showShadeToast(label) {
+  if (!label) return;
+  const el = $("shadeToast");
+  el.textContent = label;
+  el.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("on"), 1500);
+}
+
+function spawnSparkles(zone = "face", col = "#ffd60a") {
+  const layer = $("sparkleLayer");
+  const vp = $("studioViewport");
+  vp.classList.remove("pop");
+  void vp.offsetWidth;
+  vp.classList.add("pop");
+
+  // Animated Cosmetic Applicator Swoop right on the applied facial zone!
+  const toolIcons = { lips: "💄", eyes: "🖌️", cheeks: "🌸" };
+  if (toolIcons[zone]) {
+    const ba = $("brushAnim");
+    if (ba) {
+      ba.textContent = toolIcons[zone];
+      ba.style.top = zone === "lips" ? "55%" : (zone === "eyes" ? "36%" : "49%");
+      ba.classList.remove("swoop");
+      void ba.offsetWidth;
+      ba.classList.add("swoop");
+    }
+  }
+
+  // Zone positions in viewport percentages (adjusted for zoom)
+  const isFace = vp.classList.contains("zoom-face");
+  const spots = {
+    lips:   isFace ? [50, 56] : [50, 40],
+    eyes:   isFace ? [50, 38] : [50, 33],
+    cheeks: isFace ? [50, 50] : [50, 38],
+    hair:   [50, 22],
+    outfit: [50, 62],
+    shoes:  [50, 86],
+    face:   [50, 44]
+  };
+  const [bx, by] = spots[zone] || spots.face;
+  const colors = [col && !String(col).startsWith("url") ? col : "#ff5fa2", "#ffd60a", "#ffffff", "#4cc9f0"];
+
+  for (let i = 0; i < 10; i++) {
+    const s = document.createElement("div");
+    s.className = "mkSpark";
+    const angle = (Math.PI * 2 * i) / 10 + Math.random() * 0.4;
+    const dist = 26 + Math.random() * 44;
+    s.style.left = (bx + (Math.random() - 0.5) * 14) + "%";
+    s.style.top = (by + (Math.random() - 0.5) * 10) + "%";
+    s.style.setProperty("--dx", Math.cos(angle) * dist + "px");
+    s.style.setProperty("--dy", Math.sin(angle) * dist + "px");
+    const c = colors[i % colors.length];
+    s.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14" fill="${c}"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>`;
+    layer.appendChild(s);
+    setTimeout(() => s.remove(), 700);
+  }
+}
+
+// ---------- Unlockables ----------
+function lockKey(key, id) { return key + ":" + id; }
+function isLocked(key, id) {
+  const k = lockKey(key, id);
+  return LOCKED[k] !== undefined && !S.unlocked.includes(k);
+}
+function tryUnlock(el, key, id, displayName) {
+  const k = lockKey(key, id);
+  const cost = LOCKED[k];
+  if (S.stars >= cost) {
+    S.stars -= cost;
+    S.unlocked.push(k);
+    saveState();
+    refreshHud();
+    fanfare();
+    confettiBurst();
+    say("You unlocked " + (displayName || id) + "!");
+    showShadeToast("★ Unlocked " + (displayName || id) + "!");
+    return true;
+  }
+  el.classList.add("shake");
+  setTimeout(() => el.classList.remove("shake"), 420);
+  ding(280, 0.25);
+  haptic("medium");
+  showShadeToast("Need " + cost + " ★ (You have " + S.stars + " ★)");
+  say("Win more shows to earn stars for that one!");
+  return false;
+}
+
+// ---------- Studio Tabs & Sub-Pills (Mobbin-Inspired) ----------
+const SUB_CONFIG = {
+  makeup: [
+    { id: "lips",   label: "💋 Lips" },
+    { id: "eyes",   label: "✨ Eyes & Liner" },
+    { id: "cheeks", label: "🌸 Blush & Glow" },
+    { id: "extras", label: "💎 Gems & Nails" }
+  ],
+  hair: [
+    { id: "hstyle", label: "💇‍♀️ Hairstyles" },
+    { id: "hcolor", label: "🎨 Hair Color" },
+    { id: "hstreak",label: "⚡ Highlights" },
+    { id: "eyeskin",label: "👀 Eyes & Skin" }
+  ],
+  clothes: [
+    { id: "fit",    label: "👗 Outfits" },
+    { id: "dcol",   label: "🎨 Colors" },
+    { id: "pat",    label: "✨ Fabrics" },
+    { id: "shoes",  label: "👠 Shoes" }
+  ],
+  accs: [
+    { id: "head",   label: "👑 Headwear" },
+    { id: "jewel",  label: "🕶 Jewelry & Shades" },
+    { id: "flair",  label: "🦋 Magic & Flair" }
+  ],
+  cast: [
+    { id: "stars",  label: "🌟 Choose Star & Face" },
+    { id: "pets",   label: "🐶 Runway Pets" }
+  ],
+  lookbook: [
+    { id: "saved",  label: "📸 My Saved Looks" }
+  ]
+};
+
+function setZoom(mode) {
+  const vp = $("studioViewport");
+  vp.classList.remove("zoom-face", "zoom-head", "zoom-full");
+  vp.classList.add("zoom-" + mode);
+  document.querySelectorAll("#stageSideLeft .dockPill").forEach(b => {
+    b.classList.toggle("on", b.dataset.zoom === mode);
+  });
+}
+
+function makeColorSwatches(items, currentVal, onPick, opts = {}) {
+  const grid = document.createElement("div");
+  grid.className = "swatchGrid";
+
+  if (opts.clearable) {
+    const cl = document.createElement("div");
+    cl.className = "sw clear" + (!currentVal ? " picked" : "");
+    cl.title = "None";
+    cl.onclick = () => {
+      pushUndo();
+      onPick(null);
+      ding(420, 0.2);
+      showShadeToast("Cleared");
+      renderTray();
+    };
+    grid.appendChild(cl);
+  }
+
+  for (const item of items) {
+    const [val, name] = item;
+    const sw = document.createElement("div");
+    sw.className = "sw";
+    sw.title = name;
+    if (val === "auto") {
+      sw.style.background = "linear-gradient(135deg,#7a4a21,#f4c95d,#ff5fa2)";
+      sw.innerHTML = '<span style="font-size:11px;font-weight:900;color:#fff;text-shadow:0 1px 3px #000">Auto</span>';
+    } else if (String(val).startsWith("url")) {
+      sw.style.background = "conic-gradient(#ff2d95,#ff9505,#ffd60a,#57cc99,#3a86ff,#8338ec,#ff2d95)";
+    } else {
+      sw.style.background = val;
+    }
+
+    const locked = opts.lockGroup && isLocked(opts.lockGroup, name);
+    if (locked) {
+      sw.classList.add("locked");
+      const b = document.createElement("div");
+      b.className = "lockBadge";
+      b.textContent = "🔒" + LOCKED[lockKey(opts.lockGroup, name)];
+      sw.appendChild(b);
+    }
+
+    if (currentVal && currentVal[1] === name) sw.classList.add("picked");
+
+    sw.onclick = () => {
+      if (opts.lockGroup && isLocked(opts.lockGroup, name)) {
+        if (!tryUnlock(sw, opts.lockGroup, name, name)) return;
+      }
+      pushUndo();
+      onPick(item);
+      sparkleChime();
+      spawnSparkles(opts.zone || "face", val);
+      showShadeToast(name);
+      renderTray();
+    };
+    grid.appendChild(sw);
+  }
+  return grid;
+}
+
+function renderSubPills() {
+  const subs = SUB_CONFIG[currentTab] || [];
+  if (!subs.find(s => s.id === currentSub)) currentSub = subs[0].id;
+  const bar = $("subPills");
+  bar.replaceChildren();
+  for (const s of subs) {
+    const b = document.createElement("button");
+    b.className = "subPill" + (s.id === currentSub ? " on" : "");
+    b.textContent = s.label;
+    b.onclick = () => {
+      currentSub = s.id;
+      ding(720, 0.16);
+      if (s.id === "shoes" || s.id === "fit" || s.id === "dcol" || s.id === "pat" || s.id === "flair" || s.id === "pets") setZoom("full");
+      else if (s.id === "hstyle" || s.id === "hcolor" || s.id === "hstreak" || s.id === "head") setZoom("head");
+      else if (s.id === "lips" || s.id === "eyes" || s.id === "cheeks" || s.id === "jewel" || s.id === "stars") setZoom("face");
+      renderSubPills();
+      renderTray();
+    };
+    bar.appendChild(b);
+  }
+}
+
+function isWideStudio() {
+  return window.innerWidth >= 860;
+}
+
+function renderTray() {
+  const outer = $("trayContent");
+  outer.replaceChildren();
+
+  const subs = SUB_CONFIG[currentTab] || [];
+  const toRender = isWideStudio() ? subs : subs.filter(s => s.id === currentSub);
+  if (!toRender.length && subs.length) toRender.push(subs[0]);
+
+  for (const sub of toRender) {
+    let tray = outer;
+    if (isWideStudio() && subs.length > 1) {
+      const card = document.createElement("div");
+      card.className = "vanityCard";
+      const heading = document.createElement("div");
+      heading.className = "vanityTitle";
+      heading.textContent = sub.label;
+      card.appendChild(heading);
+      outer.appendChild(card);
+      tray = card;
+    }
+    renderSubSection(tray, currentTab, sub.id);
+  }
+}
+
+function renderSubSection(tray, tab, subId) {
+  // ===== MAKEUP =====
+  if (tab === "makeup") {
+    if (subId === "lips") {
+      // Finish & Intensity bar
+      const strip = document.createElement("div");
+      strip.className = "controlStrip";
+      strip.innerHTML = `<span class="stripLabel">Finish</span>`;
+      for (const [fid, flabel] of [["matte", "Matte"], ["gloss", "Juicy Gloss"], ["shimmer", "✨ Glitter"]]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + (zoey.lipFinish === fid ? " on" : "");
+        p.textContent = flabel;
+        p.onclick = () => {
+          pushUndo(); zoey.lipFinish = fid; refreshZoey();
+          sparkleChime(); spawnSparkles("lips", zoey.lips && zoey.lips[0]); renderTray();
+        };
+        strip.appendChild(p);
+      }
+      const rw = document.createElement("label");
+      rw.className = "rangeWrap";
+      rw.innerHTML = `<span>Strength</span><input type="range" min="0.35" max="1" step="0.05" value="${zoey.lipIntensity}">`;
+      rw.querySelector("input").oninput = e => {
+        zoey.lipIntensity = parseFloat(e.target.value);
+        refreshZoey();
+      };
+      strip.appendChild(rw);
+      tray.appendChild(strip);
+
+      tray.appendChild(makeColorSwatches(COLORS.lips, zoey.lips, val => {
+        zoey.lips = val; refreshZoey();
+      }, { clearable: true, zone: "lips" }));
+    }
+
+    else if (subId === "eyes") {
+      // Eyeshadow Shimmer + Liner Style + Lash Style controls
+      const strip1 = document.createElement("div");
+      strip1.className = "controlStrip";
+      strip1.innerHTML = `<span class="stripLabel">Eyeliner</span>`;
+      for (const [lid, llabel] of [["none", "None"], ["classic", "Soft"], ["cat", "Cat-Eye"], ["double", "Graphic"]]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + ((zoey.linerStyle || "none") === lid ? " on" : "");
+        p.textContent = llabel;
+        p.onclick = () => {
+          pushUndo(); zoey.linerStyle = lid; refreshZoey();
+          sparkleChime(); spawnSparkles("eyes", zoey.linerCol && zoey.linerCol[0]); renderTray();
+        };
+        strip1.appendChild(p);
+      }
+      const shimBtn = document.createElement("button");
+      shimBtn.className = "miniPill" + (zoey.shadowShimmer ? " on" : "");
+      shimBtn.textContent = "✨ Shimmer Lid";
+      shimBtn.onclick = () => { pushUndo(); zoey.shadowShimmer = !zoey.shadowShimmer; refreshZoey(); ding(950, 0.2); renderTray(); };
+      strip1.appendChild(shimBtn);
+      tray.appendChild(strip1);
+
+      const strip2 = document.createElement("div");
+      strip2.className = "controlStrip";
+      strip2.innerHTML = `<span class="stripLabel">Lashes</span>`;
+      for (const [id, lbl] of [["natural", "Natural"], ["wispy", "Wispy"], ["doll", "Superstar Doll"]]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + ((zoey.lashStyle || "natural") === id ? " on" : "");
+        p.textContent = lbl;
+        p.onclick = () => {
+          pushUndo(); zoey.lashStyle = id; refreshZoey();
+          sparkleChime(); spawnSparkles("eyes", "#ff5fa2"); renderTray();
+        };
+        strip2.appendChild(p);
+      }
+      tray.appendChild(strip2);
+
+      // Liner Color Row when liner is active
+      if (zoey.linerStyle && zoey.linerStyle !== "none") {
+        const lLabel = document.createElement("div");
+        lLabel.className = "stripLabel";
+        lLabel.textContent = "Liner Color";
+        tray.appendChild(lLabel);
+        tray.appendChild(makeColorSwatches(COLORS.liner, zoey.linerCol, val => {
+          zoey.linerCol = val; refreshZoey();
+        }, { zone: "eyes" }));
+      }
+
+      const sLabel = document.createElement("div");
+      sLabel.className = "stripLabel";
+      sLabel.textContent = "Eyeshadow Palette (25 Shades)";
+      tray.appendChild(sLabel);
+      tray.appendChild(makeColorSwatches(COLORS.shadow, zoey.shadow, val => {
+        zoey.shadow = val; refreshZoey();
+      }, { clearable: true, zone: "eyes" }));
+    }
+
+    else if (subId === "cheeks") {
+      const strip = document.createElement("div");
+      strip.className = "controlStrip";
+      const hlBtn = document.createElement("button");
+      hlBtn.className = "miniPill" + (zoey.highlighter ? " on" : "");
+      hlBtn.textContent = "✨ Dewy Highlighter";
+      hlBtn.onclick = () => {
+        pushUndo(); zoey.highlighter = !zoey.highlighter; refreshZoey();
+        sparkleChime(); spawnSparkles("cheeks", "#fff3b0"); renderTray();
+      };
+      strip.appendChild(hlBtn);
+
+      const rw = document.createElement("label");
+      rw.className = "rangeWrap";
+      rw.innerHTML = `<span>Blush Glow</span><input type="range" min="0.3" max="1" step="0.05" value="${zoey.blushIntensity}">`;
+      rw.querySelector("input").oninput = e => {
+        zoey.blushIntensity = parseFloat(e.target.value);
+        refreshZoey();
+      };
+      strip.appendChild(rw);
+      tray.appendChild(strip);
+
+      const blLabel = document.createElement("div");
+      blLabel.className = "stripLabel";
+      blLabel.textContent = "Airbrushed Blush (16 Shades)";
+      tray.appendChild(blLabel);
+      tray.appendChild(makeColorSwatches(COLORS.blush, zoey.blush, val => {
+        zoey.blush = val; refreshZoey();
+      }, { clearable: true, zone: "cheeks" }));
+
+      const brLabel = document.createElement("div");
+      brLabel.className = "stripLabel";
+      brLabel.textContent = "Eyebrow Tint";
+      tray.appendChild(brLabel);
+      tray.appendChild(makeColorSwatches(COLORS.brows, zoey.brows, val => {
+        zoey.brows = val; refreshZoey();
+      }, { zone: "eyes" }));
+    }
+
+    else if (subId === "extras") {
+      const extras = [
+        ["glit", "✨", "Glitter Dust"],
+        ["frk", "🤎", "Cute Freckles"],
+        ["gem", "💎", "Face Crystals"],
+        ["hearts", "💖", "Heart Cheeks"],
+        ["stickers", "⭐", "Star Stickers"],
+        ["butterflyCheek", "🦋", "Butterfly Stamp"],
+        ["undereyeGlam", "🌈", "Under-Eye Glam"]
+      ];
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+      for (const [key, emoji, label] of extras) {
+        const b = document.createElement("button");
+        b.className = "itemCard" + (zoey[key] ? " picked" : "");
+        b.innerHTML = `<span class="itemEmoji">${emoji}</span>${label}`;
+        b.onclick = () => {
+          pushUndo(); zoey[key] = !zoey[key]; refreshZoey();
+          sparkleChime(); spawnSparkles("face", "#ffd60a"); showShadeToast(label); renderTray();
+        };
+        grid.appendChild(b);
+      }
+      tray.appendChild(grid);
+
+      const nLabel = document.createElement("div");
+      nLabel.className = "stripLabel";
+      nLabel.textContent = "Tap-to-Stamp Stickers (Pick one, then TAP Zoey's face!)";
+      tray.appendChild(nLabel);
+
+      const stStrip = document.createElement("div");
+      stStrip.className = "controlStrip";
+      for (const [val, lbl] of [[null, "Off"], ["💖", "💖"], ["⭐", "⭐"], ["🦋", "🦋"], ["🌸", "🌸"], ["💎", "💎"], ["🌈", "🌈"]]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + (activeStamp === val ? " on" : "");
+        p.textContent = lbl;
+        p.onclick = () => {
+          activeStamp = val;
+          $("studioCanvas").classList.toggle("stampCursor", !!val);
+          ding(val ? 960 : 460, 0.16);
+          if (val) showShadeToast("Tap anywhere on " + curChar().name + " to stamp " + val + "!");
+          renderTray();
+        };
+        stStrip.appendChild(p);
+      }
+      if (zoey.customStamps && zoey.customStamps.length) {
+        const clrSt = document.createElement("button");
+        clrSt.className = "miniPill";
+        clrSt.textContent = "✕ Clear Stamps";
+        clrSt.onclick = () => {
+          pushUndo(); zoey.customStamps = []; refreshZoey(); ding(420, 0.16); renderTray();
+        };
+        stStrip.appendChild(clrSt);
+      }
+      tray.appendChild(stStrip);
+
+      const nailLabel = document.createElement("div");
+      nailLabel.className = "stripLabel";
+      nailLabel.textContent = "Glossy Nail Polish (16 Shades)";
+      tray.appendChild(nailLabel);
+      tray.appendChild(makeColorSwatches(COLORS.nails, zoey.nails, val => {
+        zoey.nails = val; setZoom("full"); refreshZoey();
+      }, { clearable: true, zone: "outfit" }));
+    }
+  }
+
+  // ===== HAIR =====
+  else if (tab === "hair") {
+    if (subId === "hstyle") {
+      const styles = [
+        ["long", "👩", "Long Waves"], ["pigtails", "🎀", "Pigtails"], ["curly", "🌀", "Bouncy Curls"],
+        ["bun", "🩰", "Princess Bun"], ["braid", "🌾", "Side Braid"], ["pony", "🐎", "Ponytail"],
+        ["bob", "✂️", "Chic Bob"], ["spacebuns", "🪐", "Space Buns"]
+      ];
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+      for (const [id, em, lbl] of styles) {
+        const b = document.createElement("button");
+        b.className = "itemCard" + (zoey.hair === id ? " picked" : "");
+        b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
+        b.onclick = () => {
+          pushUndo(); zoey.hair = id; refreshZoey();
+          sparkleChime(); spawnSparkles("hair", zoey.hairc && zoey.hairc[0]); showShadeToast(lbl); renderTray();
+        };
+        grid.appendChild(b);
+      }
+      tray.appendChild(grid);
+    } else if (subId === "hcolor") {
+      tray.appendChild(makeColorSwatches(HAIRCOL, zoey.hairc, val => {
+        zoey.hairc = val; refreshZoey();
+      }, { lockGroup: "hairc", zone: "hair" }));
+    } else if (subId === "hstreak") {
+      const strip = document.createElement("div");
+      strip.className = "controlStrip";
+      const tgl = document.createElement("button");
+      tgl.className = "miniPill" + (zoey.streak ? " on" : "");
+      tgl.textContent = zoey.streak ? "⚡ Highlights: ON" : "Highlights: OFF";
+      tgl.onclick = () => {
+        pushUndo(); zoey.streak = !zoey.streak; refreshZoey();
+        sparkleChime(); spawnSparkles("hair", "#ffe0a3"); renderTray();
+      };
+      strip.appendChild(tgl);
+      tray.appendChild(strip);
+
+      tray.appendChild(makeColorSwatches(STREAKCOL, zoey.streakc, val => {
+        zoey.streak = true;
+        zoey.streakc = val;
+        refreshZoey();
+      }, { zone: "hair" }));
+    } else if (subId === "eyeskin") {
+      const eLabel = document.createElement("div");
+      eLabel.className = "stripLabel";
+      eLabel.textContent = "Eye Color";
+      tray.appendChild(eLabel);
+      tray.appendChild(makeColorSwatches(EYECOL, zoey.iris, val => {
+        zoey.iris = val; setZoom("face"); refreshZoey();
+      }, { zone: "eyes" }));
+
+      const sLabel = document.createElement("div");
+      sLabel.className = "stripLabel";
+      sLabel.textContent = "Skin Tone";
+      tray.appendChild(sLabel);
+      tray.appendChild(makeColorSwatches(SKINCOL, zoey.skin, val => {
+        zoey.skin = val; refreshZoey();
+      }, { zone: "face" }));
+    }
+  }
+
+  // ===== OUTFITS =====
+  else if (tab === "clothes") {
+    if (subId === "fit") {
+      const fits = [
+        ["aline", "👗", "A-Line Dress"], ["gown", "👑", "Princess Gown"], ["party", "🎉", "Party Dress"],
+        ["twopiece", "👚", "Two-Piece"], ["tutu", "🩰", "Ballet Tutu"], ["mermaid", "🧜‍♀️", "Mermaid Gown"],
+        ["hoodie", "🧥", "Cozy Hoodie"], ["sundress", "🌻", "Sundress"], ["onesie", "🧸", "Cute Onesie"],
+        ["cape", "🦸‍♀️", "Superstar Cape"]
+      ];
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+      for (const [id, em, lbl] of fits) {
+        const b = document.createElement("button");
+        b.className = "itemCard" + (zoey.style === id ? " picked" : "");
+        b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
+        b.onclick = () => {
+          pushUndo(); zoey.style = id; refreshZoey();
+          sparkleChime(); spawnSparkles("outfit", zoey.dress && zoey.dress[0]); showShadeToast(lbl); renderTray();
+        };
+        grid.appendChild(b);
+      }
+      tray.appendChild(grid);
+    } else if (subId === "dcol") {
+      const strip = document.createElement("div");
+      strip.className = "controlStrip";
+      const shBtn = document.createElement("button");
+      shBtn.className = "miniPill" + (zoey.dressShimmer ? " on" : "");
+      shBtn.textContent = "✨ Glitter Shimmer Fabric";
+      shBtn.onclick = () => { pushUndo(); zoey.dressShimmer = !zoey.dressShimmer; refreshZoey(); sparkleChime(); renderTray(); };
+      strip.appendChild(shBtn);
+      tray.appendChild(strip);
+
+      tray.appendChild(makeColorSwatches(DRESSCOL, zoey.dress, val => {
+        zoey.dress = val; refreshZoey();
+      }, { zone: "outfit" }));
+    } else if (subId === "pat") {
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+
+      const noneBtn = document.createElement("button");
+      noneBtn.className = "itemCard" + (!zoey.pat ? " picked" : "");
+      noneBtn.innerHTML = `<span class="itemEmoji">🚫</span>Solid Color`;
+      noneBtn.onclick = () => { pushUndo(); zoey.pat = null; refreshZoey(); ding(460, 0.2); renderTray(); };
+      grid.appendChild(noneBtn);
+
+      for (const [pid, plabel, bg] of PATTERNS) {
+        const locked = isLocked("pat", pid);
+        const b = document.createElement("button");
+        b.className = "itemCard" + (zoey.pat && zoey.pat[0] === pid ? " picked" : "") + (locked ? " locked" : "");
+        b.innerHTML = `<span style="width:20px;height:20px;border-radius:50%;background:${bg};border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.25);display:inline-block"></span>${plabel}`;
+        if (locked) b.innerHTML += `<span class="lockBadge">🔒${LOCKED[lockKey("pat", pid)]}</span>`;
+        b.onclick = () => {
+          if (isLocked("pat", pid)) {
+            if (!tryUnlock(b, "pat", pid, plabel)) return;
+          }
+          pushUndo(); zoey.pat = [pid, plabel]; refreshZoey();
+          sparkleChime(); spawnSparkles("outfit", "#ffd60a"); showShadeToast(plabel); renderTray();
+        };
+        grid.appendChild(b);
+      }
+      tray.appendChild(grid);
+    } else if (subId === "shoes") {
+      const shoes = [
+        ["flats", "🥿", "Flats"], ["slides", "🩴", "Slides"], ["sneakers", "👟", "Sneakers"],
+        ["heels", "👠", "High Heels"], ["boots", "👢", "Boots"], ["rainboots", "🥾", "Rain Boots"],
+        ["ballet", "🩰", "Ballet"]
+      ];
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+      for (const [id, em, lbl] of shoes) {
+        const b = document.createElement("button");
+        b.className = "itemCard" + (zoey.shoe === id ? " picked" : "");
+        b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
+        b.onclick = () => {
+          pushUndo(); zoey.shoe = id; refreshZoey();
+          sparkleChime(); spawnSparkles("shoes", zoey.shoec && zoey.shoec[0]); showShadeToast(lbl); renderTray();
+        };
+        grid.appendChild(b);
+      }
+      tray.appendChild(grid);
+
+      const cLabel = document.createElement("div");
+      cLabel.className = "stripLabel";
+      cLabel.textContent = "Shoe Color (16 Shades)";
+      tray.appendChild(cLabel);
+      tray.appendChild(makeColorSwatches(SHOECOL, zoey.shoec, val => {
+        zoey.shoec = val; refreshZoey();
+      }, { zone: "shoes" }));
+    }
+  }
+
+  // ===== ACCESSORIES (19 Multi-Select Items!) =====
+  else if (tab === "accs") {
+    const emojis = {
+      tiara: "👸", crown: "👑", bow: "🎀", headband: "🤍", hat: "👒", flower: "🌺", bunny: "🐰", catears: "🐱",
+      sunglasses: "🕶", heartsunglasses: "😍", starglasses: "🤩", earrings: "💍", necklace: "📿", scarf: "🧣", boa: "🦩",
+      wings: "🧚‍♀️", butterflies: "🦋", wand: "🪄", purse: "👜"
+    };
+    if (!isWideStudio() || subId === "head") {
+      const strip = document.createElement("div");
+      strip.className = "controlStrip";
+      const clr = document.createElement("button");
+      clr.className = "miniPill";
+      clr.textContent = "✕ Take Off All Accessories (" + zoey.accs.length + " on)";
+      clr.onclick = () => { pushUndo(); zoey.accs = []; refreshZoey(); ding(420, 0.2); renderTray(); };
+      strip.appendChild(clr);
+      tray.appendChild(strip);
+    }
+
+    const grid = document.createElement("div");
+    grid.className = "cardGrid";
+    for (const acc of ACC_LIST.filter(a => a.cat === subId)) {
+      const locked = isLocked("acc", acc.id);
+      const on = zoey.accs.includes(acc.id);
+      const b = document.createElement("button");
+      b.className = "itemCard" + (on ? " picked" : "") + (locked ? " locked" : "");
+      b.innerHTML = `<span class="itemEmoji">${emojis[acc.id] || "✨"}</span>${acc.name}`;
+      if (locked) b.innerHTML += `<span class="lockBadge">🔒${LOCKED[lockKey("acc", acc.id)]}</span>`;
+      b.onclick = () => {
+        if (isLocked("acc", acc.id)) {
+          if (!tryUnlock(b, "acc", acc.id, acc.name)) return;
+        }
+        pushUndo();
+        const idx = zoey.accs.indexOf(acc.id);
+        if (idx >= 0) { zoey.accs.splice(idx, 1); ding(440, 0.18); }
+        else { zoey.accs.push(acc.id); sparkleChime(); spawnSparkles(subId === "flair" ? "outfit" : "head", "#ffd60a"); showShadeToast(acc.name); }
+        refreshZoey();
+        renderTray();
+      };
+      grid.appendChild(b);
+    }
+    tray.appendChild(grid);
+  }
+
+  // ===== STARS & PETS (6 Playable Characters + Expressions + Eye Sparkles + 6 Pets!) =====
+  else if (tab === "cast") {
+    if (subId === "stars") {
+      const cLabel = document.createElement("div");
+      cLabel.className = "stripLabel";
+      cLabel.textContent = "Choose Your Playable Star (Each Saves Her/His Own Look!)";
+      tray.appendChild(cLabel);
+
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+      for (const ch of CHARACTERS) {
+        const card = document.createElement("button");
+        card.className = "starCard" + (S.charId === ch.id ? " picked" : "");
+        card.innerHTML = `<div class="charChipAvatar"><canvas width="832" height="1248"></canvas></div><span class="starName">${ch.emoji} ${ch.name}</span><span class="starSub">${ch.title}</span>`;
+        if (isDollReady()) {
+          compositeDoll(card.querySelector("canvas"), loadCharLook(ch.id), 0, { includePet: false });
+        }
+        card.onclick = () => selectCharacter(ch.id, true);
+        grid.appendChild(card);
+      }
+      tray.appendChild(grid);
+
+      // Facial Expression Picker
+      const eStrip = document.createElement("div");
+      eStrip.className = "controlStrip";
+      eStrip.innerHTML = `<span class="stripLabel">Face Mood</span>`;
+      for (const ex of EXPRESSIONS) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + ((zoey.expression || "smile") === ex.id ? " on" : "");
+        p.textContent = ex.label;
+        p.onclick = () => {
+          pushUndo(); zoey.expression = ex.id; setZoom("face"); refreshZoey();
+          sparkleChime(); spawnSparkles("face", "#ffd60a"); showShadeToast(ex.label); renderTray();
+        };
+        eStrip.appendChild(p);
+      }
+      tray.appendChild(eStrip);
+
+      // Eye Sparkle Style Picker
+      const yStrip = document.createElement("div");
+      yStrip.className = "controlStrip";
+      yStrip.innerHTML = `<span class="stripLabel">Eye Style</span>`;
+      for (const [id, lbl] of [["classic", "Classic"], ["sparkle", "✨ Glossy"], ["starry", "⭐ Anime Star"]]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + ((zoey.eyeStyle || "classic") === id ? " on" : "");
+        p.textContent = lbl;
+        p.onclick = () => {
+          pushUndo(); zoey.eyeStyle = id; setZoom("face"); refreshZoey();
+          sparkleChime(); spawnSparkles("eyes", "#ffffff"); renderTray();
+        };
+        yStrip.appendChild(p);
+      }
+      tray.appendChild(yStrip);
+    } else if (subId === "pets") {
+      const pLabel = document.createElement("div");
+      pLabel.className = "stripLabel";
+      pLabel.textContent = "Choose a Cute Pet Sidekick (Hops With You on the 3D Runway!)";
+      tray.appendChild(pLabel);
+
+      const grid = document.createElement("div");
+      grid.className = "cardGrid";
+      for (const pet of PETS) {
+        const b = document.createElement("button");
+        b.className = "itemCard" + ((zoey.pet || "none") === pet.id ? " picked" : "");
+        b.innerHTML = `<span class="itemEmoji">${pet.emoji}</span>${pet.name}`;
+        b.onclick = () => {
+          pushUndo(); zoey.pet = pet.id; setZoom("full"); refreshZoey();
+          sparkleChime(); spawnSparkles("shoes", "#ffd60a"); showShadeToast(pet.name); renderTray();
+        };
+        grid.appendChild(b);
+      }
+      tray.appendChild(grid);
+    }
+  }
+
+  // ===== LOOKBOOK CLOSET =====
+  else if (tab === "lookbook") {
+    const strip = document.createElement("div");
+    strip.className = "controlStrip";
+    const saveBtn = document.createElement("button");
+    saveBtn.className = "miniPill on";
+    saveBtn.textContent = "📸 Save Current Look to Closet";
+    saveBtn.onclick = () => {
+      const snap = document.createElement("canvas");
+      snap.width = 166;
+      snap.height = 250;
+      const full = document.createElement("canvas");
+      compositeDoll(full, zoey, 0);
+      snap.getContext("2d").drawImage(full, 0, 0, 166, 250);
+      const thumb = snap.toDataURL("image/png");
+      S.lookbook = S.lookbook || [];
+      S.lookbook.unshift({
+        id: Date.now(),
+        name: (theme ? theme.name : "Superstar") + " #" + (S.lookbook.length + 1),
+        look: clone(zoey),
+        thumb
+      });
+      if (S.lookbook.length > 12) S.lookbook.pop();
+      saveState();
+      fanfare();
+      showShadeToast("Saved to Lookbook!");
+      renderTray();
+    };
+    strip.appendChild(saveBtn);
+    tray.appendChild(strip);
+
+    const grid = document.createElement("div");
+    grid.className = "cardGrid";
+    const list = S.lookbook || [];
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.style.cssText = "font-size:14px;color:#8338ec;padding:8px;";
+      empty.textContent = "Tap 'Save Current Look' above to build Zoey's fashion closet!";
+      grid.appendChild(empty);
+    } else {
+      for (const item of list) {
+        const card = document.createElement("div");
+        card.className = "lookCard";
+        card.innerHTML = `<img src="${item.thumb}" alt=""><span>${item.name}</span><button class="lookDel" title="Delete">×</button>`;
+        card.onclick = e => {
+          if (e.target.classList.contains("lookDel")) {
+            S.lookbook = S.lookbook.filter(x => x.id !== item.id);
+            saveState();
+            renderTray();
+            return;
+          }
+          pushUndo();
+          Object.assign(zoey, clone(item.look));
+          refreshZoey();
+          sparkleChime();
+          showShadeToast("Loaded " + item.name);
+        };
+        grid.appendChild(card);
+      }
+    }
+    tray.appendChild(grid);
+  }
+}
+
+// ---------- HUD & Theme Round ----------
+function refreshHud() {
+  const v = curVenue();
+  $("chipRank").textContent = "★ " + (S.legend ? "LEGEND" : v.rank);
+  $("chipStars").textContent = "⭐ " + S.stars + " stars";
+  $("chipTroph").textContent = "🏆 " + S.trophies.length + " trophies";
+  $("venueLine").textContent = S.legend
+    ? "You conquered the fashion world!"
+    : "Next show: " + v.name + " (" + S.wins + "/" + v.need + " wins)";
+}
+
+function startRound() {
+  const pool = THEMES.filter(t => t.id !== S.lastTheme);
+  theme = rand(pool);
+  S.lastTheme = theme.id;
+  saveState();
+
+  $("themeIcon").style.background = theme.bg;
+  $("themeIcon").innerHTML = `<svg viewBox="0 0 24 24">${theme.icon}</svg>`;
+  $("themeName").textContent = theme.name;
+  $("themeLine").textContent = theme.line;
+  $("themeDots").replaceChildren();
+
+  const hexOf = {};
+  DRESSCOL.concat(COLORS.shadow, COLORS.blush).forEach(c => { if (!hexOf[c[1]]) hexOf[c[1]] = c[0]; });
+  theme.cols.slice(0, 5).forEach(n => {
+    const d = document.createElement("div");
+    d.className = "dot";
+    d.style.background = hexOf[n] || "#ff5fa2";
+    $("themeDots").appendChild(d);
+  });
+
+  $("pillDot").style.background = theme.bg;
+  $("pillName").textContent = theme.name;
+  showScreen("screen-theme");
+  say("Today's challenge: " + theme.name + "! " + theme.line);
+}
+
+function themeMatches(L) {
+  const hits = [];
+  if (L.dress && theme.cols.includes(L.dress[1])) hits.push("That " + L.dress[1] + " outfit is SO " + theme.name + "!");
+  if (L.pat && theme.pats.includes(L.pat[0])) hits.push("The " + L.pat[1] + " fabric is PERFECT for " + theme.name + "!");
+  if (theme.fits.includes(L.style)) hits.push("A " + FITN[L.style] + "! Exactly right for " + theme.name + "!");
+  if (theme.shoes.includes(L.shoe)) hits.push("Those " + SHOEN[L.shoe] + " are just right for " + theme.name + "!");
+  (L.accs || []).forEach(a => {
+    if (theme.accs.includes(a)) {
+      const n = ACCN[a];
+      const verb = n.endsWith("s") ? "are SO " : "is SO ";
+      hits.push("The " + n + " " + verb + theme.name + "!");
+    }
+  });
+  if (L.hairc && theme.cols.includes(L.hairc[1])) hits.push("Even the " + L.hairc[1] + " hair matches " + theme.name + "!");
+  return hits.slice(0, 4);
+}
+
+function cpuStyle() {
+  const v = curVenue();
+  rival = RIVALS[rand(v.rivals)];
+  const silly = Math.random() < rival.silly;
+  cpu = Object.assign(clone(DEF_LOOK), {
+    skin: [rival.skin, ""], iris: [rival.iris, ""], hair: rival.hair, hairc: rival.hairc, streak: false,
+    lips: rand(COLORS.lips), lipFinish: "gloss", shadow: rand(COLORS.shadow), blush: rand(COLORS.blush),
+    linerStyle: Math.random() < 0.4 ? "cat" : "none", lashStyle: Math.random() < 0.4 ? "wispy" : "natural",
+    style: rival.style, pat: Math.random() < 0.45 ? [rand(PATTERNS)[0], ""] : null,
+    dress: rival.dress, shoe: rival.shoe, shoec: rand(SHOECOL), accs: [], silly
+  });
+  if (silly) {
+    cpu.lips = [["#57cc99", "mint"], ["#3a86ff", "blue"], ["#ffb703", "gold"]][ri(0, 2)];
+    cpu.accs = [rand(["hat", "sunglasses", "bow", "starglasses"])];
+  } else {
+    if (Math.random() < 0.5) {
+      const found = DRESSCOL.find(c => c[1] === theme.cols[0]);
+      if (found) cpu.dress = found;
+    }
+    if (Math.random() < 0.4 && theme.fits.length) cpu.style = theme.fits[0];
+    cpu.accs = [rand(["", "tiara", "bow", "earrings", "necklace", "purse"])].filter(Boolean);
+  }
+}
+
+function renderTitleChars() {
+  const strip = $("titleCharStrip");
+  if (!strip) return;
+  strip.replaceChildren();
+  for (const ch of CHARACTERS) {
+    const btn = document.createElement("button");
+    btn.className = "charChip" + (S.charId === ch.id ? " on" : "");
+    btn.innerHTML = `<div class="charChipAvatar"><canvas width="832" height="1248"></canvas></div><span>${ch.emoji} ${ch.name}</span>`;
+    if (isDollReady()) {
+      compositeDoll(btn.querySelector("canvas"), loadCharLook(ch.id), 0, { includePet: false });
+    }
+    btn.onclick = () => {
+      unlockAudio();
+      selectCharacter(ch.id, true);
+    };
+    strip.appendChild(btn);
+  }
+}
+
+function setHype(val) {
+  runwayHype = Math.max(0, Math.min(100, val));
+  const fill = $("hypeFill");
+  if (fill) fill.style.width = runwayHype + "%";
+  const txt = $("hypeText");
+  if (txt) {
+    const bonus = Math.floor(runwayHype / 34);
+    txt.textContent = bonus > 0 ? `🔥 HYPE +${bonus}★` : "🔥 CROWD HYPE";
+  }
+}
+
+// ---------- Floating Tap-to-Pop Runway Stars Mini-Game ----------
+function stopStarPoppers() {
+  if (starSpawnTimer) { clearInterval(starSpawnTimer); starSpawnTimer = null; }
+  const layer = $("starPopLayer");
+  if (layer) layer.replaceChildren();
+}
+
+function startStarPoppers() {
+  stopStarPoppers();
+  poppedStarsCount = 0;
+  const pill = $("popScorePill");
+  if (pill) pill.textContent = "⭐ +0";
+
+  const icons = ["⭐", "💖", "💎", "🌟", "✨"];
+  const spawnOne = () => {
+    if (!$("screen-runway").classList.contains("on")) { stopStarPoppers(); return; }
+    const layer = $("starPopLayer");
+    if (!layer) return;
+    const el = document.createElement("div");
+    el.className = "popStar";
+    el.textContent = rand(icons);
+    // Keep stars mostly flanking left/right so they don't cover her face
+    const onLeft = Math.random() < 0.5;
+    el.style.left = (onLeft ? (6 + Math.random() * 24) : (68 + Math.random() * 24)) + "%";
+    el.style.top = (24 + Math.random() * 44) + "%";
+    el.onpointerdown = e => {
+      e.stopPropagation();
+      if (el.classList.contains("popped")) return;
+      el.classList.add("popped");
+      poppedStarsCount++;
+      S.stars += 1;
+      saveState();
+      refreshHud();
+      popNote(poppedStarsCount);
+      setHype(runwayHype + 14);
+      if (pill) pill.textContent = "⭐ +" + poppedStarsCount;
+      setTimeout(() => el.remove(), 360);
+    };
+    layer.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 3900);
+  };
+
+  setTimeout(spawnOne, 500);
+  starSpawnTimer = setInterval(spawnOne, 950);
+}
+
+// ---------- 3D Three.js Runway Flow ----------
+async function startRunwayShow() {
+  runwayAbort = false;
+  const v = curVenue();
+  const starName = curChar().name;
+  cpuStyle();
+  setHype(15);
+  showScreen("screen-runway");
+  $("venueName").textContent = v.name.toUpperCase();
+  runway3d.buildVenue(v.id);
+  startStarPoppers();
+
+  $("walkerName").textContent = starName;
+  say("Welcome to " + v.name + "! Here comes " + starName + "!");
+  await runway3d.walkPerformer(zoey, true, () => {
+    if (!runwayAbort) say("Go " + starName + ", go! Strike a pose!");
+  });
+  if (runwayAbort) return;
+
+  $("walkerName").textContent = rival.name;
+  say("Next on the runway: " + rival.name + "!");
+  await runway3d.walkPerformer(cpu, false, () => {});
+  if (runwayAbort) return;
+
+  stopStarPoppers();
+  runway3d.stopLoop();
+  showResults();
+}
+
+// ---------- Judging & Animated Chibi Judge Reactions ----------
+function makeScores(zb, cb) {
+  const zoeyWins = Math.random() < curVenue().winP;
+  const z = [ri(8, 10), ri(7, 10), ri(8, 10)];
+  let c;
+  if (zoeyWins) c = z.map(s => Math.max(3, s - ri(1, 4)));
+  else { c = z.map(s => Math.min(10, s + 1)); c[0] = Math.min(10, c[0] + 1); }
+
+  let guard = 20;
+  while (guard-- && zoeyWins && (z[0] + z[1] + z[2] + zb) <= (c[0] + c[1] + c[2] + cb)) {
+    const i = [0, 1, 2].find(idx => c[idx] > 2);
+    if (i === undefined) break;
+    c[i]--;
+  }
+  guard = 20;
+  while (guard-- && !zoeyWins && (c[0] + c[1] + c[2] + cb) <= (z[0] + z[1] + z[2] + zb)) {
+    const i = [0, 1, 2].find(idx => c[idx] < 10);
+    if (i === undefined) break;
+    c[i]++;
+  }
+  return { z, c, zoeyWins };
+}
+
+function buildCompliments(themeLines) {
+  const pool = [];
+  if (zoey.lips) pool.push("That " + zoey.lips[1] + " " + (zoey.lipFinish === "gloss" ? "lip gloss" : "lipstick") + " looks SO good!");
+  if (zoey.shadow) pool.push("The " + zoey.shadow[1] + " eyeshadow is stunning!");
+  if (zoey.blush) pool.push("Gorgeous " + zoey.blush[1] + " blush!");
+  if (zoey.highlighter) pool.push("That dewy glow is pure magic!");
+  if (zoey.linerStyle && zoey.linerStyle !== "none") pool.push("That eyeliner is runway perfection!");
+  if (zoey.nails) pool.push(zoey.nails[1] + " nails! Every detail counts!");
+  if (zoey.dress) pool.push("That " + zoey.dress[1] + " " + FITN[zoey.style] + " is a showstopper!");
+  if (zoey.pat) pool.push("I adore the " + zoey.pat[1] + " fabric!");
+  (zoey.accs || []).forEach(a => pool.push("The " + ACCN[a] + "! Adorable!"));
+  pool.sort(() => Math.random() - 0.5);
+
+  const out = themeLines.slice(0, 2);
+  while (out.length < 3 && pool.length) out.push(pool.pop());
+  while (out.length < 3) out.push(rand(["What a superstar smile!", "The confidence! Wow!", "Pure fashion magic!"]));
+  return out;
+}
+
+function cheerJudge(idx) {
+  const cell = $("jCell" + idx);
+  if (!cell) return;
+  cell.classList.remove("react");
+  void cell.offsetWidth;
+  cell.classList.add("react");
+}
+
+async function showResults() {
+  showScreen("screen-results");
+  ["zc0", "zc1", "zc2", "cc0", "cc1", "cc2"].forEach(id => {
+    $(id).classList.remove("flip");
+    $(id).textContent = "";
+  });
+  $("ztot").classList.remove("show");
+  $("ctot").classList.remove("show");
+  $("banner").classList.remove("show");
+  $("againBtn").style.visibility = "hidden";
+
+  compositeDoll($("lblZ"), zoey, 0, { includePet: false });
+  compositeDoll($("lblC"), cpu, 0, { includePet: false });
+  const starName = curChar().name;
+  $("lblZName").textContent = starName;
+  $("lblCName").textContent = rival.name;
+  $("bubble").textContent = "The judges are ready...";
+  say("Judges, what do we think of " + starName + "?");
+  await wait(1600);
+
+  const themeLines = themeMatches(zoey);
+  const hypeBonus = Math.floor(runwayHype / 34);
+  const zb = themeLines.length + hypeBonus;
+  const cb = Math.min(2, themeMatches(cpu).length);
+  const { z, c, zoeyWins } = makeScores(zb, cb);
+  const nice = buildCompliments(themeLines);
+
+  for (let i = 0; i < 3; i++) {
+    cheerJudge(i);
+    $("bubble").textContent = nice[i];
+    say(nice[i]);
+    $("zc" + i).textContent = z[i];
+    $("zc" + i).classList.add("flip");
+    ding(900 + i * 150, 0.35);
+    haptic("light");
+    await wait(1900);
+  }
+
+  let ztotal = z[0] + z[1] + z[2];
+  $("ztot").textContent = ztotal;
+  $("ztot").classList.add("show");
+  if (zb > 0) {
+    await wait(700);
+    const bline = hypeBonus > 0
+      ? "Superstar Bonus! +" + zb + " points for style & crowd hype!"
+      : "Theme bonus! +" + zb + " points for nailing " + theme.name + "!";
+    $("bubble").textContent = bline;
+    say(bline);
+    fanfare();
+    ztotal += zb;
+    $("ztot").textContent = ztotal + " ★";
+    cheerJudge(0); cheerJudge(1); cheerJudge(2);
+  }
+  lastScore = ztotal;
+  applause(1.1);
+  await wait(1200);
+
+  const cline = cpu.silly
+    ? rand(["Hmm... interesting choice!", "Bold! Very bold!", "Needs a tiny bit more practice!"])
+    : "Nice walk, " + rival.name + "!";
+  $("bubble").textContent = cline;
+  say(cline);
+  for (let i = 0; i < 3; i++) {
+    $("cc" + i).textContent = c[i];
+    $("cc" + i).classList.add("flip");
+    ding(520 + i * 90, 0.25);
+    await wait(600);
+  }
+  $("ctot").textContent = c[0] + c[1] + c[2] + cb;
+  $("ctot").classList.add("show");
+  await wait(1100);
+
+  if (zoeyWins) {
+    $("banner").textContent = starName.toUpperCase() + " WINS!";
+    $("banner").classList.add("show");
+    fanfare();
+    applause(2.2);
+    confettiBurst();
+    cheerJudge(0); cheerJudge(1); cheerJudge(2);
+
+    S.stars += 3 + (zb >= 2 ? 1 : 0);
+    S.wins++;
+    let advanced = false;
+    const oldName = curVenue().name;
+    if (!S.legend && S.wins >= curVenue().need) {
+      S.trophies.push(oldName);
+      S.wins = 0;
+      if (S.venue < VENUES.length - 1) { S.venue++; advanced = true; }
+      else S.legend = true;
+    }
+    saveState();
+
+    if (S.legend && !advanced && S.trophies.length === VENUES.length) say(starName + " wins! You are a fashion legend!");
+    else if (advanced) say(starName + " wins! Next stop: " + curVenue().name + "!");
+    else say(starName + " wins! What a superstar!");
+
+    await wait(1200);
+    showMagazineCover(advanced);
+  } else {
+    $("banner").textContent = "Sooo close!";
+    $("banner").classList.add("show");
+    say("Ooh, so close! One more walk, " + starName + "!");
+    $("againBtn").style.visibility = "visible";
+  }
+}
+
+// ---------- Magazine Cover + Photo & Video Exporters ----------
+let currentMeta = {};
+function showMagazineCover(advanced) {
+  compositeDoll($("magCanvas"), zoey, 0);
+  const starName = curChar().name;
+  const edition = S.legend ? "FASHION LEGEND EDITION" : curVenue().rank.toUpperCase() + " ISSUE";
+  const tagline = advanced ? "Next stop: " + curVenue().name + "!" : theme.name + " Champion — " + curVenue().name;
+  currentMeta = { edition, tagline, score: lastScore, starName };
+
+  $("magSub").textContent = edition;
+  $("magBanner").textContent = starName.toUpperCase() + " WINS!";
+  $("magTag").textContent = tagline;
+  $("coverStatus").textContent = "";
+  $("cover").classList.add("on");
+}
+
+function confettiBurst() {
+  const layer = $("confetti");
+  const colors = ["#ff2d95", "#ffd60a", "#3a86ff", "#8fe388", "#9b5de5", "#ff7f50"];
+  for (let i = 0; i < 85; i++) {
+    const p = document.createElement("div");
+    p.className = "conf";
+    p.style.left = Math.random() * 100 + "vw";
+    p.style.background = rand(colors);
+    p.style.animationDuration = (2.1 + Math.random() * 1.9) + "s";
+    p.style.animationDelay = (Math.random() * 0.9) + "s";
+    layer.appendChild(p);
+  }
+  setTimeout(() => { layer.replaceChildren(); }, 4800);
+}
+
+// ---------- Wiring All Controls ----------
+$("muteBtn").onclick = () => {
+  setMuted(!isMuted());
+  $("muteBtn").textContent = isMuted() ? "🔇" : "🔊";
+};
+
+$("startBtn").onclick = () => {
+  unlockAudio();
+  ding(880);
+  say("Welcome to Zoey's Runway!");
+  startRound();
+};
+
+$("themeGo").onclick = () => {
+  ding(1000);
+  showScreen("screen-studio");
+  setZoom("face");
+  renderSubPills();
+  renderTray();
+  refreshZoey(false);
+};
+
+$("runwayBtn").onclick = () => {
+  ding(1050);
+  startRunwayShow();
+};
+
+$("skipRunwayBtn").onclick = () => {
+  runwayAbort = true;
+  stopStarPoppers();
+  runway3d.stopLoop();
+  stopRunwayMusic();
+  showResults();
+};
+
+// Live 3D Runway Controls (Studio back, DJ Beat, Camera Angle, Slow-Mo, Loop Walk!)
+$("rwBackStudio").onclick = () => {
+  runwayAbort = true;
+  stopStarPoppers();
+  runway3d.stopLoop();
+  stopRunwayMusic();
+  showScreen("screen-studio");
+  renderSubPills();
+  renderTray();
+  refreshZoey(false);
+};
+
+// 4-Track Runway DJ Jukebox Switcher!
+let djIdx = 0;
+$("rwDjBtn").onclick = () => {
+  djIdx = (djIdx + 1) % DJ_TRACKS.length;
+  const tr = DJ_TRACKS[djIdx];
+  setTrack(tr.id);
+  $("rwDjBtn").textContent = tr.label;
+  sparkleChime();
+};
+
+const CAM_MODES = [["auto", "Auto"], ["side", "Side"], ["low", "Low"], ["front", "Front"]];
+let camIdx = 0;
+$("rwCamBtn").onclick = () => {
+  camIdx = (camIdx + 1) % CAM_MODES.length;
+  const [id, lbl] = CAM_MODES[camIdx];
+  runway3d.setCameraMode(id);
+  $("rwCamBtn").textContent = "🎥 Cam: " + lbl;
+  ding(760, 0.15);
+};
+
+let slowMo = false;
+$("rwSlowBtn").onclick = () => {
+  slowMo = !slowMo;
+  runway3d.setSpeed(slowMo ? 0.5 : 1.0);
+  $("rwSlowBtn").textContent = slowMo ? "🐢 0.5×" : "🐢 1×";
+  $("rwSlowBtn").classList.toggle("on", slowMo);
+  ding(slowMo ? 520 : 880, 0.15);
+};
+
+$("rwLoopBtn").onclick = () => {
+  runwayAbort = true;
+  $("walkerName").textContent = curChar().name + " (Walk Loop)";
+  runway3d.startLoopWalk(zoey);
+  $("rwLoopBtn").classList.add("on");
+  ding(880, 0.18);
+};
+
+// Interactive Runway Pose Buttons (fill Crowd Hype Meter + burst 3D Hearts/Stars/Twirl!)
+const firePose = kind => {
+  runway3d.triggerEmote(kind);
+  setHype(runwayHype + 28);
+  haptic("medium");
+};
+$("poseKissBtn").onclick = () => firePose("kiss");
+$("posePeaceBtn").onclick = () => firePose("peace");
+$("poseTwirlBtn").onclick = () => {
+  runwayAbort = true;
+  firePose("twirl");
+};
+
+// ---------- 🧪 QUICK TEST / PREVIEW PANEL ----------
+const SHOWCASE_PRESETS = {
+  princess: {
+    hair: "bun", hairc: ["#f4c95d", "blonde"], streak: true, streakc: ["#ffe0a3", "sun gold"],
+    lips: ["#ff4d94", "pink"], lipFinish: "gloss", lipIntensity: 0.9,
+    shadow: ["#e8b4b8", "rose quartz"], shadowShimmer: true,
+    blush: ["#ff9ebb", "baby pink"], blushIntensity: 0.72, highlighter: true,
+    linerStyle: "cat", linerCol: ["#1a1024", "classic black"], lashStyle: "doll",
+    nails: ["#ff2d95", "pink"], gem: true, glit: true,
+    style: "gown", dress: ["#ff8fab", "blush pink"], pat: ["sparkle", "sequin sparkle"], dressShimmer: true,
+    shoe: "heels", shoec: ["#ffd60a", "gold"],
+    accs: ["tiara", "earrings", "necklace", "wand"]
+  },
+  mermaid: {
+    hair: "long", hairc: ["#2ec4b6", "teal"], streak: true, streakc: ["#c77dff", "unicorn lilac"],
+    lips: ["#d6336c", "raspberry"], lipFinish: "shimmer", lipIntensity: 0.88,
+    shadow: ["#72efdd", "mermaid aqua"], shadowShimmer: true,
+    blush: ["#ffb5a7", "soft peach"], blushIntensity: 0.68, highlighter: true,
+    linerStyle: "cat", linerCol: ["#2ec4b6", "teal"], lashStyle: "doll",
+    nails: ["#2ec4b6", "teal"], gem: true, undereyeGlam: true,
+    style: "mermaid", dress: ["#4cc9f0", "sky blue"], pat: ["scales", "mermaid scales"], dressShimmer: true,
+    shoe: "ballet", shoec: ["#7fd8ff", "sky blue"],
+    accs: ["headband", "necklace", "earrings"]
+  },
+  rockstar: {
+    hair: "spacebuns", hairc: ["#e0218a", "hot pink"], streak: true, streakc: ["#ffffff", "frost pearl"],
+    lips: ["#e63946", "cherry red"], lipFinish: "matte", lipIntensity: 0.95,
+    shadow: ["#9d4edd", "orchid"], shadowShimmer: true,
+    blush: ["#ff758f", "strawberry"], blushIntensity: 0.65, highlighter: true,
+    linerStyle: "double", linerCol: ["#1a1024", "classic black"], lashStyle: "doll",
+    nails: ["#212529", "black"], stickers: true,
+    style: "party", dress: ["#212529", "black"], pat: ["stars", "starlight"], dressShimmer: true,
+    shoe: "boots", shoec: ["#f72585", "hot pink"],
+    accs: ["starglasses", "earrings", "boa", "purse"]
+  },
+  unicorn: {
+    hair: "pigtails", hairc: ["url(#rbow)", "rainbow"], streak: false,
+    lips: ["#c77dff", "lavender"], lipFinish: "shimmer", lipIntensity: 0.88,
+    shadow: ["url(#rbow)", "rainbow"], shadowShimmer: true,
+    blush: ["#c77dff", "lilac fairy"], blushIntensity: 0.72, highlighter: true,
+    linerStyle: "cat", linerCol: ["#ff2d95", "hot pink"], lashStyle: "wispy",
+    nails: ["#cdb4db", "lavender"], hearts: true, butterflyCheek: true, glit: true,
+    style: "tutu", dress: ["#cdb4db", "lavender"], pat: ["tiedye", "tie-dye"], dressShimmer: true,
+    shoe: "ballet", shoec: ["#ff5fa2", "pink"],
+    accs: ["butterflies", "tiara", "wand"]
+  }
+};
+
+function renderTestChars() {
+  const box = $("tdChars");
+  if (!box) return;
+  box.replaceChildren();
+  for (const ch of CHARACTERS) {
+    const b = document.createElement("button");
+    b.className = "tdBtn" + (S.charId === ch.id ? " on" : "");
+    b.textContent = ch.emoji + " " + ch.name;
+    b.onclick = () => selectCharacter(ch.id, true);
+    box.appendChild(b);
+  }
+}
+
+function setupTestPanel() {
+  const drawer = $("testDrawer");
+  $("testToggleBtn").onclick = () => {
+    unlockAudio();
+    drawer.classList.toggle("on");
+  };
+  $("testCloseBtn").onclick = () => drawer.classList.remove("on");
+  renderTestChars();
+
+  // Populate 5 Venues
+  const vBox = $("tdVenues");
+  const renderVenueBtns = () => {
+    vBox.replaceChildren();
+    VENUES.forEach((v, idx) => {
+      const b = document.createElement("button");
+      b.className = "tdBtn" + (S.venue === idx ? " on" : "");
+      b.textContent = v.name.replace(" Show", "").replace(" Fashion Week", " FW");
+      b.onclick = () => {
+        S.venue = idx;
+        saveState();
+        refreshHud();
+        renderVenueBtns();
+        if ($("screen-runway").classList.contains("on")) {
+          $("venueName").textContent = v.name.toUpperCase();
+          runway3d.buildVenue(v.id);
+          runway3d.startLoopWalk(zoey);
+        }
+        ding(880, 0.16);
+      };
+      vBox.appendChild(b);
+    });
+  };
+  renderVenueBtns();
+
+  // Populate 10 Themes
+  const sel = $("tdThemeSelect");
+  THEMES.forEach(t => {
+    const opt = document.createElement("option");
+    opt.value = t.id;
+    opt.textContent = t.name + " — " + t.line;
+    sel.appendChild(opt);
+  });
+  sel.onchange = () => {
+    const found = THEMES.find(t => t.id === sel.value);
+    if (!found) return;
+    theme = found;
+    $("pillDot").style.background = theme.bg;
+    $("pillName").textContent = theme.name;
+    ding(800, 0.16);
+  };
+
+  // Jump-to-screen buttons
+  drawer.querySelectorAll("[data-jump]").forEach(btn => {
+    btn.onclick = () => {
+      const target = btn.dataset.jump;
+      drawer.classList.remove("on");
+      $("cover").classList.remove("on");
+      runwayAbort = true;
+      runway3d.stopLoop();
+      stopRunwayMusic();
+
+      if (target === "title") {
+        refreshHud();
+        showScreen("screen-title");
+      } else if (target === "studio") {
+        $("pillDot").style.background = theme.bg;
+        $("pillName").textContent = theme.name;
+        showScreen("screen-studio");
+        renderSubPills();
+        renderTray();
+        refreshZoey(false);
+      } else if (target === "runway") {
+        const v = curVenue();
+        setHype(25);
+        showScreen("screen-runway");
+        $("venueName").textContent = v.name.toUpperCase();
+        $("walkerName").textContent = curChar().name + " (Walk Loop)";
+        runway3d.buildVenue(v.id);
+        runway3d.startLoopWalk(zoey);
+        startStarPoppers();
+        $("rwLoopBtn").classList.add("on");
+      } else if (target === "judging") {
+        stopStarPoppers();
+        cpuStyle();
+        showResults();
+      } else if (target === "cover") {
+        stopStarPoppers();
+        showScreen("screen-results");
+        showMagazineCover(false);
+      } else if (target === "wheel") {
+        openPrizeWheel();
+      } else if (target === "booth") {
+        openPhotoBooth();
+      }
+    };
+  });
+
+  // 1-Tap Showcase Presets
+  drawer.querySelectorAll("[data-preset]").forEach(btn => {
+    btn.onclick = () => {
+      const p = SHOWCASE_PRESETS[btn.dataset.preset];
+      if (!p) return;
+      pushUndo();
+      Object.assign(zoey, clone(DEF_LOOK), clone(p));
+      refreshZoey();
+      renderTray();
+      if ($("screen-runway").classList.contains("on")) {
+        runway3d.setPerformerLook(zoey);
+      }
+      fanfare();
+      showShadeToast("Loaded " + btn.textContent + " Look!");
+    };
+  });
+
+  // Unlock All + 100 Stars
+  $("tdUnlockAll").onclick = () => {
+    S.stars += 100;
+    Object.keys(LOCKED).forEach(k => {
+      if (!S.unlocked.includes(k)) S.unlocked.push(k);
+    });
+    saveState();
+    refreshHud();
+    renderTray();
+    fanfare();
+    confettiBurst();
+    showShadeToast("🔓 Everything Unlocked + 100★!");
+  };
+}
+setupTestPanel();
+
+$("againBtn").onclick = () => {
+  ding(880);
+  refreshHud();
+  startRound();
+};
+
+// Tabs
+document.querySelectorAll("#mainTabs .tabBtn").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("#mainTabs .tabBtn").forEach(b => b.classList.remove("on"));
+    btn.classList.add("on");
+    currentTab = btn.dataset.tab;
+    currentSub = SUB_CONFIG[currentTab][0].id;
+    if (currentTab === "makeup") setZoom("face");
+    else if (currentTab === "hair") setZoom("head");
+    else setZoom("full");
+    ding(760, 0.18);
+    renderSubPills();
+    renderTray();
+  };
+});
+
+// Stage Dock Zoom & Lighting Backdrop Switchers
+document.querySelectorAll("#stageSideLeft .dockPill").forEach(btn => {
+  btn.onclick = () => { setZoom(btn.dataset.zoom); ding(700, 0.15); };
+});
+document.querySelectorAll("#stageSideRight .dockPill").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("#stageSideRight .dockPill").forEach(b => b.classList.remove("on"));
+    btn.classList.add("on");
+    const scr = $("screen-studio");
+    scr.classList.remove("bg-day", "bg-glam", "bg-gold", "bg-night");
+    scr.classList.add("bg-" + btn.dataset.bg);
+    ding(820, 0.15);
+  };
+});
+
+let lastWide = isWideStudio();
+window.addEventListener("resize", () => {
+  const w = isWideStudio();
+  if (w !== lastWide) {
+    lastWide = w;
+    if ($("screen-studio").classList.contains("on")) renderTray();
+  }
+});
+
+// Undo
+$("undoBtn").onclick = () => {
+  if (!undoStack.length) { ding(320, 0.15); showShadeToast("Nothing to undo"); return; }
+  Object.assign(zoey, undoStack.pop());
+  refreshZoey();
+  renderTray();
+  ding(560, 0.2);
+  showShadeToast("Undone!");
+};
+
+// Surprise Randomizer!
+$("surpriseBtn").onclick = () => {
+  pushUndo();
+  zoey.lips = rand(COLORS.lips.slice(0, 20));
+  zoey.lipFinish = rand(["matte", "gloss", "shimmer"]);
+  zoey.shadow = rand(COLORS.shadow.slice(0, 20));
+  zoey.shadowShimmer = Math.random() < 0.7;
+  zoey.blush = rand(COLORS.blush);
+  zoey.highlighter = Math.random() < 0.65;
+  zoey.linerStyle = rand(["none", "classic", "cat", "double"]);
+  zoey.lashStyle = rand(["natural", "wispy", "doll"]);
+  zoey.hair = rand(["long", "pigtails", "curly", "bun", "braid", "pony", "bob", "spacebuns"]);
+  zoey.hairc = rand(HAIRCOL.filter(c => !isLocked("hairc", c[1])));
+  zoey.streak = Math.random() < 0.6;
+  zoey.streakc = rand(STREAKCOL);
+  zoey.style = rand(Object.keys(FITN));
+  zoey.dress = rand(DRESSCOL);
+  const availPats = PATTERNS.filter(p => !isLocked("pat", p[0]));
+  zoey.pat = Math.random() < 0.75 ? [rand(availPats)[0], ""] : null;
+  zoey.shoe = rand(Object.keys(SHOEN));
+  zoey.shoec = rand(SHOECOL);
+  const availAccs = ACC_LIST.filter(a => !isLocked("acc", a.id));
+  zoey.accs = [rand(availAccs).id, rand(availAccs).id].filter((v, i, a) => a.indexOf(v) === i);
+  refreshZoey();
+  renderTray();
+  fanfare();
+  spawnSparkles("face", "#ffd60a");
+  showShadeToast("🎲 Surprise Makeover!");
+};
+
+// Before / After Bare Face Peek (hold or click toggle)
+const peekBtn = $("peekBtn");
+const setPeek = on => {
+  peekingBare = on;
+  peekBtn.classList.toggle("active", on);
+  refreshZoey(false);
+};
+peekBtn.onpointerdown = () => setPeek(true);
+peekBtn.onpointerup = () => setPeek(false);
+peekBtn.onpointerleave = () => { if (peekingBare) setPeek(false); };
+
+// Protected 2-tap Safe Clear (never accidental for a 5-year-old!)
+let clearArmed = false;
+let clearTimer = null;
+$("clearAllBtn").onclick = () => {
+  const btn = $("clearAllBtn");
+  if (!clearArmed) {
+    clearArmed = true;
+    btn.classList.add("armed");
+    btn.textContent = "Tap Again?";
+    ding(380, 0.15);
+    clearTimer = setTimeout(() => {
+      clearArmed = false;
+      btn.classList.remove("armed");
+      btn.textContent = "🗑 Clear";
+    }, 3000);
+    return;
+  }
+  clearTimeout(clearTimer);
+  clearArmed = false;
+  btn.classList.remove("armed");
+  btn.textContent = "🗑 Clear";
+  pushUndo();
+  Object.assign(zoey, clone(DEF_LOOK), clone(curChar().starter));
+  refreshZoey();
+  renderTray();
+  ding(440, 0.25);
+  say("All fresh and ready for a new look!");
+  showShadeToast("Reset to starter look");
+};
+
+// Title screen Reset Career
+let resetArmed = false;
+$("resetBtn").onclick = () => {
+  if (!resetArmed) {
+    resetArmed = true;
+    $("resetBtn").classList.add("armed");
+    $("resetBtn").textContent = "tap again to erase career";
+    setTimeout(() => {
+      resetArmed = false;
+      $("resetBtn").classList.remove("armed");
+      $("resetBtn").textContent = "start over";
+    }, 3000);
+    return;
+  }
+  localStorage.removeItem(SAVE_KEY);
+  localStorage.removeItem("zoeyRunway2");
+  location.reload();
+};
+
+// ---------- 🎡 RAINBOW MYSTERY PRIZE WHEEL ----------
+const WHEEL_SLICES = [
+  { label: "+5 Stars ⭐",     color: "#ff5fa2", reward: () => { S.stars += 5; return "You won 5 Bonus Stars!"; } },
+  { label: "Free Unlock 🔓",  color: "#ffd60a", reward: () => {
+      const stillLocked = Object.keys(LOCKED).filter(k => !S.unlocked.includes(k));
+      if (stillLocked.length) {
+        const pick = rand(stillLocked);
+        S.unlocked.push(pick);
+        return "FREE UNLOCK: " + pick.split(":")[1] + "!";
+      }
+      S.stars += 8;
+      return "All unlocked! +8 Bonus Stars!";
+    }
+  },
+  { label: "+10 Mega 🌟",     color: "#4cc9f0", reward: () => { S.stars += 10; return "MEGA PRIZE! +10 Stars!"; } },
+  { label: "Party Rain 🎉",   color: "#9b5de5", reward: () => { S.stars += 4; confettiBurst(); return "Confetti Party + 4 Stars!"; } },
+  { label: "+6 Stars ✨",     color: "#57cc99", reward: () => { S.stars += 6; return "Sparkle Win! +6 Stars!"; } },
+  { label: "Pet Treat 🦴",    color: "#ff9505", reward: () => { S.stars += 5; petChirp(); return "Happy Pet Treat + 5 Stars!"; } }
+];
+
+let wheelAngle = 0;
+let wheelSpinning = false;
+
+function drawWheel(angle) {
+  const c = $("wheelCanvas");
+  if (!c) return;
+  const ctx = c.getContext("2d");
+  const W = c.width, R = W / 2 - 8;
+  ctx.clearRect(0, 0, W, W);
+  ctx.save();
+  ctx.translate(W / 2, W / 2);
+  ctx.rotate(angle);
+
+  const n = WHEEL_SLICES.length;
+  const step = (Math.PI * 2) / n;
+  for (let i = 0; i < n; i++) {
+    const a0 = i * step, a1 = a0 + step;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, R, a0, a1);
+    ctx.closePath();
+    ctx.fillStyle = WHEEL_SLICES[i].color;
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.rotate(a0 + step / 2);
+    ctx.fillStyle = i === 1 ? "#5a189a" : "#ffffff";
+    ctx.font = "900 16px 'Arial Rounded MT Bold', system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(WHEEL_SLICES[i].label, R - 18, 0);
+    ctx.restore();
+  }
+
+  // Shiny center star button
+  ctx.beginPath();
+  ctx.arc(0, 0, 26, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle = "#ff2d95";
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.fillStyle = "#ff2d95";
+  ctx.font = "900 22px serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("★", 0, 1);
+  ctx.restore();
+}
+
+function openPrizeWheel() {
+  drawWheel(wheelAngle);
+  $("wheelResult").textContent = "Tap SPIN to win a surprise prize!";
+  $("spinWheelBtn").disabled = false;
+  $("wheelModal").classList.add("on");
+}
+
+$("openWheelFromCoverBtn").onclick = () => {
+  $("cover").classList.remove("on");
+  openPrizeWheel();
+};
+
+$("closeWheelBtn").onclick = () => {
+  $("wheelModal").classList.remove("on");
+  if ($("screen-results").classList.contains("on")) {
+    $("againBtn").style.visibility = "visible";
+  }
+};
+
+$("spinWheelBtn").onclick = () => {
+  if (wheelSpinning) return;
+  wheelSpinning = true;
+  $("spinWheelBtn").disabled = true;
+  $("wheelResult").textContent = "Spinning... good luck!!";
+  const startAngle = wheelAngle;
+  const spinDelta = Math.PI * 2 * (5 + Math.random() * 3) + Math.random() * Math.PI * 2;
+  const dur = 3200;
+  const t0 = performance.now();
+  const sliceArc = (Math.PI * 2) / WHEEL_SLICES.length;
+  let lastSliceIdx = -1;
+
+  const step = now => {
+    const p = Math.min(1, (now - t0) / dur);
+    const ease = 1 - Math.pow(1 - p, 4);
+    wheelAngle = startAngle + spinDelta * ease;
+    drawWheel(wheelAngle);
+
+    // Pointer sits at top (-PI/2)
+    const norm = (((-Math.PI / 2 - wheelAngle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const idx = Math.floor(norm / sliceArc) % WHEEL_SLICES.length;
+    if (idx !== lastSliceIdx) {
+      lastSliceIdx = idx;
+      wheelTick();
+    }
+
+    if (p < 1) {
+      requestAnimationFrame(step);
+    } else {
+      wheelSpinning = false;
+      const prize = WHEEL_SLICES[idx];
+      const msg = prize.reward();
+      saveState();
+      refreshHud();
+      if ($("screen-studio").classList.contains("on")) renderTray();
+      $("wheelResult").textContent = "🎉 " + msg;
+      fanfare();
+      confettiBurst();
+      say(msg);
+      $("spinWheelBtn").disabled = false;
+    }
+  };
+  requestAnimationFrame(step);
+};
+
+// ---------- 📸 SUPERSTAR PHOTO BOOTH ----------
+function openPhotoBooth() {
+  const fBox = $("boothFrames");
+  fBox.replaceChildren();
+  for (const fr of BOOTH_FRAMES) {
+    const b = document.createElement("button");
+    b.className = "miniPill" + (activeBoothFrame === fr.id ? " on" : "");
+    b.textContent = fr.label;
+    b.onclick = () => {
+      activeBoothFrame = fr.id;
+      ding(820, 0.16);
+      openPhotoBooth();
+    };
+    fBox.appendChild(b);
+  }
+  renderPhotoBoothCanvas($("boothCanvas"), zoey, activeBoothFrame, curChar().name);
+  $("boothModal").classList.add("on");
+}
+
+$("boothOpenBtn").onclick = () => { unlockAudio(); openPhotoBooth(); };
+$("closeBoothBtn").onclick = () => $("boothModal").classList.remove("on");
+$("snapBoothBtn").onclick = () => {
+  const fl = $("cameraFlashOverlay");
+  fl.classList.add("flash");
+  setTimeout(() => fl.classList.remove("flash"), 80);
+  downloadPhotoBoothPNG(zoey, activeBoothFrame, curChar().name);
+  confettiBurst();
+  say("Cheese! Superstar photo saved!");
+};
+
+// ---------- DIRECT INTERACTIVE TAPS ON STUDIO DOLL & PET! ----------
+$("studioCanvas").addEventListener("pointerdown", e => {
+  const canvas = $("studioCanvas");
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const cx = ((e.clientX - rect.left) / rect.width) * 832;
+  const cy = ((e.clientY - rect.top) / rect.height) * 1248;
+
+  // 1. Sticker Stamp Mode: stamp directly where she tapped!
+  if (activeStamp) {
+    pushUndo();
+    zoey.customStamps = zoey.customStamps || [];
+    zoey.customStamps.push({ x: Math.round(cx), y: Math.round(cy), emoji: activeStamp, size: 38 });
+    if (zoey.customStamps.length > 24) zoey.customStamps.shift();
+    refreshZoey();
+    sparkleChime();
+    spawnSparkles("face", "#ffd60a");
+    renderTray();
+    return;
+  }
+
+  // 2. Tap Pet Sidekick (bottom-right area around x=650..790, y=920..1110) -> Happy Pet Hop & Chirp!
+  if (zoey.pet && zoey.pet !== "none" && cx > 635 && cy > 900) {
+    petChirp();
+    spawnSparkles("shoes", "#ff5fa2");
+    const petObj = PETS.find(p => p.id === zoey.pet);
+    showShadeToast((petObj ? petObj.emoji + " " + petObj.name : "Pet") + " loves you! 💖");
+    const start = performance.now();
+    const hopAnim = now => {
+      const p = Math.min(1, (now - start) / 420);
+      compositeDoll(canvas, getDisplayLook(), blinkAmount, { petHop: p * Math.PI * 2 });
+      if (p < 1) requestAnimationFrame(hopAnim);
+      else compositeDoll(canvas, getDisplayLook(), blinkAmount);
+    };
+    requestAnimationFrame(hopAnim);
+    return;
+  }
+
+  // 3. Tap Character's Face -> Playful Giggle Sparkle & Brief Wink!
+  if (cy < 580) {
+    sparkleChime();
+    spawnSparkles("face", "#ffd60a");
+    const prev = zoey.expression;
+    if (prev !== "wink") {
+      compositeDoll(canvas, Object.assign(clone(getDisplayLook()), { expression: "wink" }), 0);
+      setTimeout(() => compositeDoll(canvas, getDisplayLook(), blinkAmount), 420);
+    }
+  }
+});
+
+// Magazine Cover Exporters
+$("saveCoverBtn").onclick = () => {
+  exportMagazineCoverPNG(zoey, currentMeta);
+  $("coverStatus").textContent = "📸 Magazine Cover saved!";
+};
+$("saveVideoBtn").onclick = async () => {
+  $("saveVideoBtn").disabled = true;
+  await exportRunwayHighlightVideo(zoey, currentMeta, msg => {
+    $("coverStatus").textContent = "🎬 " + msg;
+  });
+  $("saveVideoBtn").disabled = false;
+};
+$("closeCoverBtn").onclick = () => {
+  $("cover").classList.remove("on");
+  $("againBtn").style.visibility = "visible";
+};
+
+// ---------- Boot & Preload Optimized Assets (3.3 MB total!) ----------
+refreshHud();
+$("loadBarWrap").style.display = "block";
+  preloadDollAssets((loaded, total) => {
+    $("loadBar").style.width = Math.round((loaded / total) * 100) + "%";
+  }).then(() => {
+    $("loadBarWrap").style.display = "none";
+    renderTitleChars();
+    refreshZoey(false);
+  });

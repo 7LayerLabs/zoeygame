@@ -1,0 +1,222 @@
+{
+  "acc-bow": {
+    "file": "doll_opt/acc-bow.png",
+    "bytes": 43843,
+    "savedPct": 93
+  },
+  "acc-bunny": {
+    "file": "doll_opt/acc-bunny.png",
+    "bytes": 111143,
+    "savedPct": 84
+  },
+  "acc-catears": {
+    "file": "doll_opt/acc-catears.png",
+    "bytes": 63667,
+    "savedPct": 90
+  },
+  "acc-crown": {
+    "file": "doll_opt/acc-crown.png",
+    "bytes": 51320,
+    "savedPct": 92
+  },
+  "acc-flower": {
+    "file": "doll_opt/acc-flower.png",
+    "bytes": 30903,
+    "savedPct": 95
+  },
+  "acc-hat": {
+    "file": "doll_opt/acc-hat.png",
+    "bytes": 132621,
+    "savedPct": 81
+  },
+  "acc-scarf": {
+    "file": "doll_opt/acc-scarf.png",
+    "bytes": 53180,
+    "savedPct": 91
+  },
+  "acc-sunglasses": {
+    "file": "doll_opt/acc-sunglasses.png",
+    "bytes": 42465,
+    "savedPct": 93
+  },
+  "acc-wings": {
+    "file": "doll_opt/acc-wings.png",
+    "bytes": 80471,
+    "savedPct": 88
+  },
+  "body": {
+    "file": "doll_opt/body.png",
+    "bytes": 270043,
+    "savedPct": 54
+  },
+  "face-iris": {
+    "file": "doll_opt/face-iris.png",
+    "bytes": 4957,
+    "savedPct": 1
+  },
+  "fit-aline": {
+    "file": "doll_opt/fit-aline.png",
+    "bytes": 71665,
+    "savedPct": 88
+  },
+  "fit-cape": {
+    "file": "doll_opt/fit-cape.png",
+    "bytes": 115225,
+    "savedPct": 82
+  },
+  "fit-gown": {
+    "file": "doll_opt/fit-gown.png",
+    "bytes": 207188,
+    "savedPct": 70
+  },
+  "fit-hoodie": {
+    "file": "doll_opt/fit-hoodie.png",
+    "bytes": 147220,
+    "savedPct": 79
+  },
+  "fit-mermaid": {
+    "file": "doll_opt/fit-mermaid.png",
+    "bytes": 154800,
+    "savedPct": 78
+  },
+  "fit-onesie": {
+    "file": "doll_opt/fit-onesie.png",
+    "bytes": 116253,
+    "savedPct": 81
+  },
+  "fit-party": {
+    "file": "doll_opt/fit-party.png",
+    "bytes": 62559,
+    "savedPct": 90
+  },
+  "fit-sundress": {
+    "file": "doll_opt/fit-sundress.png",
+    "bytes": 93208,
+    "savedPct": 85
+  },
+  "fit-tutu": {
+    "file": "doll_opt/fit-tutu.png",
+    "bytes": 126776,
+    "savedPct": 81
+  },
+  "fit-twopiece": {
+    "file": "doll_opt/fit-twopiece.png",
+    "bytes": 93821,
+    "savedPct": 85
+  },
+  "hair-bob-back": {
+    "file": "doll_opt/hair-bob-back.png",
+    "bytes": 67748,
+    "savedPct": 89
+  },
+  "hair-bob-front": {
+    "file": "doll_opt/hair-bob-front.png",
+    "bytes": 56178,
+    "savedPct": 91
+  },
+  "hair-braid-back": {
+    "file": "doll_opt/hair-braid-back.png",
+    "bytes": 63902,
+    "savedPct": 91
+  },
+  "hair-braid-front": {
+    "file": "doll_opt/hair-braid-front.png",
+    "bytes": 54507,
+    "savedPct": 92
+  },
+  "hair-bun-back": {
+    "file": "doll_opt/hair-bun-back.png",
+    "bytes": 40903,
+    "savedPct": 94
+  },
+  "hair-bun-front": {
+    "file": "doll_opt/hair-bun-front.png",
+    "bytes": 46441,
+    "savedPct": 93
+  },
+  "hair-curly-back": {
+    "file": "doll_opt/hair-curly-back.png",
+    "bytes": 106433,
+    "savedPct": 85
+  },
+  "hair-curly-front": {
+    "file": "doll_opt/hair-curly-front.png",
+    "bytes": 58991,
+    "savedPct": 92
+  },
+  "hair-long-back": {
+    "file": "doll_opt/hair-long-back.png",
+    "bytes": 101505,
+    "savedPct": 84
+  },
+  "hair-long-front": {
+    "file": "doll_opt/hair-long-front.png",
+    "bytes": 64548,
+    "savedPct": 90
+  },
+  "hair-pigtails-back": {
+    "file": "doll_opt/hair-pigtails-back.png",
+    "bytes": 66990,
+    "savedPct": 90
+  },
+  "hair-pigtails-front": {
+    "file": "doll_opt/hair-pigtails-front.png",
+    "bytes": 50271,
+    "savedPct": 93
+  },
+  "hair-pony-back": {
+    "file": "doll_opt/hair-pony-back.png",
+    "bytes": 72793,
+    "savedPct": 89
+  },
+  "hair-pony-front": {
+    "file": "doll_opt/hair-pony-front.png",
+    "bytes": 52404,
+    "savedPct": 92
+  },
+  "hair-spacebuns-back": {
+    "file": "doll_opt/hair-spacebuns-back.png",
+    "bytes": 75355,
+    "savedPct": 89
+  },
+  "hair-spacebuns-front": {
+    "file": "doll_opt/hair-spacebuns-front.png",
+    "bytes": 54490,
+    "savedPct": 92
+  },
+  "shoe-ballet": {
+    "file": "doll_opt/shoe-ballet.png",
+    "bytes": 61471,
+    "savedPct": 90
+  },
+  "shoe-boots": {
+    "file": "doll_opt/shoe-boots.png",
+    "bytes": 56038,
+    "savedPct": 91
+  },
+  "shoe-flats": {
+    "file": "doll_opt/shoe-flats.png",
+    "bytes": 38551,
+    "savedPct": 94
+  },
+  "shoe-heels": {
+    "file": "doll_opt/shoe-heels.png",
+    "bytes": 46265,
+    "savedPct": 93
+  },
+  "shoe-rainboots": {
+    "file": "doll_opt/shoe-rainboots.png",
+    "bytes": 48763,
+    "savedPct": 92
+  },
+  "shoe-slides": {
+    "file": "doll_opt/shoe-slides.png",
+    "bytes": 44412,
+    "savedPct": 93
+  },
+  "shoe-sneakers": {
+    "file": "doll_opt/shoe-sneakers.png",
+    "bytes": 60709,
+    "savedPct": 91
+  }
+}

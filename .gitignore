@@ -1,1 +1,6 @@
 .gstack/
+.DS_Store
+node_modules/
+remotion-reel/out/
+tools/asset-optimizer/target/
+
