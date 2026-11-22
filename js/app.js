@@ -5,6 +5,7 @@ import {
   DEF_LOOK, CHARACTERS, PETS, EXPRESSIONS
 } from "./catalog.js";
 import { compositeDoll, preloadDollAssets, isDollReady } from "./dollEngine.js";
+import { drawPet } from "./pets.js";
 import {
   unlockAudio, ding, sparkleChime, fanfare, applause, say,
   setMuted, isMuted, haptic, stopRunwayMusic,
@@ -243,37 +244,37 @@ function tryUnlock(el, key, id, displayName) {
   return false;
 }
 
-// ---------- Studio Tabs & Sub-Pills (Mobbin-Inspired) ----------
+// ---------- Studio Tabs & Sub-Pills (6-Year-Old Friendly!) ----------
 const SUB_CONFIG = {
   makeup: [
     { id: "lips",   label: "💋 Lips" },
-    { id: "eyes",   label: "✨ Eyes & Liner" },
-    { id: "cheeks", label: "🌸 Blush & Glow" },
-    { id: "extras", label: "💎 Gems & Nails" }
+    { id: "eyes",   label: "👁️ Eyes" },
+    { id: "cheeks", label: "🌸 Blush" },
+    { id: "extras", label: "✨ Stickers" }
   ],
   hair: [
-    { id: "hstyle", label: "💇‍♀️ Hairstyles" },
-    { id: "hcolor", label: "🎨 Hair Color" },
-    { id: "hstreak",label: "⚡ Highlights" },
-    { id: "eyeskin",label: "👀 Eyes & Skin" }
+    { id: "hstyle", label: "✂️ Cuts" },
+    { id: "hcolor", label: "🎨 Color" },
+    { id: "hstreak",label: "⚡ Shine" },
+    { id: "eyeskin",label: "👀 Face" }
   ],
   clothes: [
-    { id: "fit",    label: "👗 Outfits" },
-    { id: "dcol",   label: "🎨 Colors" },
-    { id: "pat",    label: "✨ Fabrics" },
+    { id: "fit",    label: "👗 Dress" },
+    { id: "dcol",   label: "🎨 Color" },
+    { id: "pat",    label: "✨ Print" },
     { id: "shoes",  label: "👠 Shoes" }
   ],
   accs: [
-    { id: "head",   label: "👑 Headwear" },
-    { id: "jewel",  label: "🕶 Jewelry & Shades" },
-    { id: "flair",  label: "🦋 Magic & Flair" }
+    { id: "head",   label: "👑 Hats" },
+    { id: "jewel",  label: "🕶 Bling" },
+    { id: "flair",  label: "🦋 Magic" }
+  ],
+  pets: [
+    { id: "pets",   label: "🐶 Pick a Pet Friend!" }
   ],
   cast: [
-    { id: "stars",  label: "🌟 Choose Star & Face" },
-    { id: "pets",   label: "🐶 Runway Pets" }
-  ],
-  lookbook: [
-    { id: "saved",  label: "📸 My Saved Looks" }
+    { id: "stars",  label: "🌟 Stars & Mood" },
+    { id: "saved",  label: "📸 My Closet" }
   ]
 };
 
@@ -592,19 +593,23 @@ function renderSubSection(tray, tab, subId) {
   // ===== HAIR =====
   else if (tab === "hair") {
     if (subId === "hstyle") {
+      // Visual Haircut Picture Cards with Ponytail right at #2 so a 6-year-old spots it instantly!
       const styles = [
-        ["long", "👩", "Long Waves"], ["pigtails", "🎀", "Pigtails"], ["curly", "🌀", "Bouncy Curls"],
-        ["bun", "🩰", "Princess Bun"], ["braid", "🌾", "Side Braid"], ["pony", "🐎", "Ponytail"],
-        ["bob", "✂️", "Chic Bob"], ["spacebuns", "🪐", "Space Buns"]
+        ["long", "Long Waves"], ["pony", "Ponytail"], ["pigtails", "Pigtails"], ["bun", "Princess Bun"],
+        ["curly", "Bouncy Curls"], ["braid", "Side Braid"], ["bob", "Chic Bob"], ["spacebuns", "Space Buns"]
       ];
       const grid = document.createElement("div");
       grid.className = "cardGrid";
-      for (const [id, em, lbl] of styles) {
+      for (const [id, lbl] of styles) {
         const b = document.createElement("button");
-        b.className = "itemCard" + (zoey.hair === id ? " picked" : "");
-        b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
+        b.className = "picCard" + (zoey.hair === id ? " picked" : "");
+        b.innerHTML = `<div class="picThumb hairThumb"><canvas width="832" height="1248"></canvas></div><span class="picLbl">${lbl}</span>`;
+        if (isDollReady()) {
+          const previewLook = Object.assign(clone(zoey), { hair: id, accs: [], pet: "none" });
+          compositeDoll(b.querySelector("canvas"), previewLook, 0, { includePet: false });
+        }
         b.onclick = () => {
-          pushUndo(); zoey.hair = id; refreshZoey();
+          pushUndo(); zoey.hair = id; setZoom("head"); refreshZoey();
           sparkleChime(); spawnSparkles("hair", zoey.hairc && zoey.hairc[0]); showShadeToast(lbl); renderTray();
         };
         grid.appendChild(b);
@@ -785,7 +790,43 @@ function renderSubSection(tray, tab, subId) {
     tray.appendChild(grid);
   }
 
-  // ===== STARS & PETS (6 Playable Characters + Expressions + Eye Sparkles + 6 Pets!) =====
+  // ===== DEDICATED PETS TAB (1-Tap Visual Pet Picture Cards!) =====
+  else if (tab === "pets") {
+    const pLabel = document.createElement("div");
+    pLabel.className = "stripLabel";
+    pLabel.textContent = "Tap a Cute Pet — It Hops Next to You on the Runway!";
+    tray.appendChild(pLabel);
+
+    const grid = document.createElement("div");
+    grid.className = "cardGrid";
+    for (const pet of PETS) {
+      const b = document.createElement("button");
+      b.className = "picCard" + ((zoey.pet || "none") === pet.id ? " picked" : "");
+      if (pet.id === "none") {
+        b.innerHTML = `<div class="picThumb" style="font-size:28px">🚫</div><span class="picLbl">No Pet</span>`;
+      } else {
+        b.innerHTML = `<div class="picThumb petThumb"><canvas width="180" height="180"></canvas></div><span class="picLbl">${pet.name}</span>`;
+        const pc = b.querySelector("canvas");
+        const pctx = pc.getContext("2d");
+        pctx.save();
+        pctx.translate(-628, -915);
+        drawPet(pctx, pet.id, 0);
+        pctx.restore();
+      }
+      b.onclick = () => {
+        pushUndo(); zoey.pet = pet.id; setZoom("full"); refreshZoey();
+        if (pet.id !== "none") petChirp();
+        else ding(440, 0.16);
+        spawnSparkles("shoes", "#ffd60a");
+        showShadeToast(pet.name);
+        renderTray();
+      };
+      grid.appendChild(b);
+    }
+    tray.appendChild(grid);
+  }
+
+  // ===== STARS, EXPRESSIONS & CLOSET =====
   else if (tab === "cast") {
     if (subId === "stars") {
       const cLabel = document.createElement("div");
@@ -838,89 +879,67 @@ function renderSubSection(tray, tab, subId) {
         yStrip.appendChild(p);
       }
       tray.appendChild(yStrip);
-    } else if (subId === "pets") {
-      const pLabel = document.createElement("div");
-      pLabel.className = "stripLabel";
-      pLabel.textContent = "Choose a Cute Pet Sidekick (Hops With You on the 3D Runway!)";
-      tray.appendChild(pLabel);
+    } else if (subId === "saved") {
+      const strip = document.createElement("div");
+      strip.className = "controlStrip";
+      const saveBtn = document.createElement("button");
+      saveBtn.className = "miniPill on";
+      saveBtn.textContent = "📸 Save Current Look to Closet";
+      saveBtn.onclick = () => {
+        const snap = document.createElement("canvas");
+        snap.width = 166;
+        snap.height = 250;
+        const full = document.createElement("canvas");
+        compositeDoll(full, zoey, 0);
+        snap.getContext("2d").drawImage(full, 0, 0, 166, 250);
+        const thumb = snap.toDataURL("image/png");
+        S.lookbook = S.lookbook || [];
+        S.lookbook.unshift({
+          id: Date.now(),
+          name: (theme ? theme.name : "Superstar") + " #" + (S.lookbook.length + 1),
+          look: clone(zoey),
+          thumb
+        });
+        if (S.lookbook.length > 12) S.lookbook.pop();
+        saveState();
+        fanfare();
+        showShadeToast("Saved to Closet!");
+        renderTray();
+      };
+      strip.appendChild(saveBtn);
+      tray.appendChild(strip);
 
       const grid = document.createElement("div");
       grid.className = "cardGrid";
-      for (const pet of PETS) {
-        const b = document.createElement("button");
-        b.className = "itemCard" + ((zoey.pet || "none") === pet.id ? " picked" : "");
-        b.innerHTML = `<span class="itemEmoji">${pet.emoji}</span>${pet.name}`;
-        b.onclick = () => {
-          pushUndo(); zoey.pet = pet.id; setZoom("full"); refreshZoey();
-          sparkleChime(); spawnSparkles("shoes", "#ffd60a"); showShadeToast(pet.name); renderTray();
-        };
-        grid.appendChild(b);
+      const list = S.lookbook || [];
+      if (!list.length) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "font-size:14px;color:#8338ec;padding:8px;";
+        empty.textContent = "Tap 'Save Current Look' above to build your fashion closet!";
+        grid.appendChild(empty);
+      } else {
+        for (const item of list) {
+          const card = document.createElement("div");
+          card.className = "lookCard";
+          card.innerHTML = `<img src="${item.thumb}" alt=""><span>${item.name}</span><button class="lookDel" title="Delete">×</button>`;
+          card.onclick = e => {
+            if (e.target.classList.contains("lookDel")) {
+              S.lookbook = S.lookbook.filter(x => x.id !== item.id);
+              saveState();
+              renderTray();
+              return;
+            }
+            pushUndo();
+            Object.assign(zoey, clone(item.look));
+            refreshZoey();
+            sparkleChime();
+            showShadeToast("Loaded " + item.name);
+          };
+          grid.appendChild(card);
+        }
       }
       tray.appendChild(grid);
     }
-  }
-
-  // ===== LOOKBOOK CLOSET =====
-  else if (tab === "lookbook") {
-    const strip = document.createElement("div");
-    strip.className = "controlStrip";
-    const saveBtn = document.createElement("button");
-    saveBtn.className = "miniPill on";
-    saveBtn.textContent = "📸 Save Current Look to Closet";
-    saveBtn.onclick = () => {
-      const snap = document.createElement("canvas");
-      snap.width = 166;
-      snap.height = 250;
-      const full = document.createElement("canvas");
-      compositeDoll(full, zoey, 0);
-      snap.getContext("2d").drawImage(full, 0, 0, 166, 250);
-      const thumb = snap.toDataURL("image/png");
-      S.lookbook = S.lookbook || [];
-      S.lookbook.unshift({
-        id: Date.now(),
-        name: (theme ? theme.name : "Superstar") + " #" + (S.lookbook.length + 1),
-        look: clone(zoey),
-        thumb
-      });
-      if (S.lookbook.length > 12) S.lookbook.pop();
-      saveState();
-      fanfare();
-      showShadeToast("Saved to Lookbook!");
-      renderTray();
-    };
-    strip.appendChild(saveBtn);
-    tray.appendChild(strip);
-
-    const grid = document.createElement("div");
-    grid.className = "cardGrid";
-    const list = S.lookbook || [];
-    if (!list.length) {
-      const empty = document.createElement("div");
-      empty.style.cssText = "font-size:14px;color:#8338ec;padding:8px;";
-      empty.textContent = "Tap 'Save Current Look' above to build Zoey's fashion closet!";
-      grid.appendChild(empty);
-    } else {
-      for (const item of list) {
-        const card = document.createElement("div");
-        card.className = "lookCard";
-        card.innerHTML = `<img src="${item.thumb}" alt=""><span>${item.name}</span><button class="lookDel" title="Delete">×</button>`;
-        card.onclick = e => {
-          if (e.target.classList.contains("lookDel")) {
-            S.lookbook = S.lookbook.filter(x => x.id !== item.id);
-            saveState();
-            renderTray();
-            return;
-          }
-          pushUndo();
-          Object.assign(zoey, clone(item.look));
-          refreshZoey();
-          sparkleChime();
-          showShadeToast("Loaded " + item.name);
-        };
-        grid.appendChild(card);
-      }
-    }
-    tray.appendChild(grid);
   }
 }
 

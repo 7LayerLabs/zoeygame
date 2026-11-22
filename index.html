@@ -10,7 +10,7 @@
 </head>
 <body>
 
-<button id="testToggleBtn" title="Open Quick Test & Preview Panel">🧪 Test All</button>
+<button id="testToggleBtn" title="Open Quick Test & Preview Panel">🧪<span class="btnLbl"> Test All</span></button>
 <button id="muteBtn" title="Sound On / Off" aria-label="Toggle Sound">🔊</button>
 
 <!-- ============ QUICK TEST / PREVIEW DRAWER ============ -->
@@ -98,11 +98,11 @@
   <div id="studioHeader">
     <div id="themePill"><span class="dot" id="pillDot"></span><span id="pillName"></span></div>
     <div id="studioActions">
-      <button class="toolBtn" id="boothOpenBtn">📸 Booth</button>
-      <button class="toolBtn" id="undoBtn">↩ Undo</button>
-      <button class="toolBtn" id="surpriseBtn">🎲 Surprise!</button>
-      <button class="toolBtn" id="peekBtn">👁 Bare Face</button>
-      <button class="toolBtn danger" id="clearAllBtn">🗑 Clear</button>
+      <button class="toolBtn" id="boothOpenBtn" title="Photo Booth">📸<span class="btnLbl"> Booth</span></button>
+      <button class="toolBtn" id="undoBtn" title="Undo">↩<span class="btnLbl"> Undo</span></button>
+      <button class="toolBtn" id="surpriseBtn" title="Surprise Makeover">🎲<span class="btnLbl"> Surprise!</span></button>
+      <button class="toolBtn hideMobile" id="peekBtn" title="Bare Face Peek">👁<span class="btnLbl"> Bare Face</span></button>
+      <button class="toolBtn danger" id="clearAllBtn" title="Clear Look">🗑<span class="btnLbl"> Clear</span></button>
     </div>
   </div>
 
@@ -133,12 +133,12 @@
     <div id="wardrobeSheet">
       <div id="mainTabsRow">
         <div id="mainTabs">
-          <button class="tabBtn on" data-tab="makeup">💄 Makeup</button>
-          <button class="tabBtn" data-tab="hair">💇‍♀️ Hair</button>
-          <button class="tabBtn" data-tab="clothes">👗 Outfits</button>
-          <button class="tabBtn" data-tab="accs">👑 Accs</button>
-          <button class="tabBtn" data-tab="cast">🌟 Stars & Pets</button>
-          <button class="tabBtn" data-tab="lookbook">📸 Closet</button>
+          <button class="tabBtn on" data-tab="makeup"><span class="tabIco">💄</span><span class="tabTxt">Makeup</span></button>
+          <button class="tabBtn" data-tab="hair"><span class="tabIco">💇‍♀️</span><span class="tabTxt">Hair</span></button>
+          <button class="tabBtn" data-tab="clothes"><span class="tabIco">👗</span><span class="tabTxt">Dress</span></button>
+          <button class="tabBtn" data-tab="accs"><span class="tabIco">👑</span><span class="tabTxt">Extras</span></button>
+          <button class="tabBtn" data-tab="pets"><span class="tabIco">🐶</span><span class="tabTxt">Pets</span></button>
+          <button class="tabBtn" data-tab="cast"><span class="tabIco">🌟</span><span class="tabTxt">Stars</span></button>
         </div>
       </div>
       <div id="subPills"></div>

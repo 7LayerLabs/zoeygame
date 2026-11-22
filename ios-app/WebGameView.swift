@@ -62,12 +62,15 @@ struct WebGameView: UIViewRepresentable {
                 gen.impactOccurred()
 
             case "speech":
-                guard let text = message.body as? String, !text.isEmpty else { return }
+                guard let raw = message.body as? String, !raw.isEmpty else { return }
+                let text = raw
+                    .replacingOccurrences(of: "Zoey's", with: "Zoh-ee's", options: .caseInsensitive)
+                    .replacingOccurrences(of: "Zoey", with: "Zoh-ee", options: .caseInsensitive)
                 synthesizer.stopSpeaking(at: .immediate)
                 let utterance = AVSpeechUtterance(string: text)
                 utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
-                utterance.pitchMultiplier = 1.12
-                utterance.rate = 0.52
+                utterance.pitchMultiplier = 1.08
+                utterance.rate = 0.50
                 synthesizer.speak(utterance)
 
             case "savePhoto":

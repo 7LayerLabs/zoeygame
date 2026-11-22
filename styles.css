@@ -460,10 +460,10 @@ html, body {
   transform-origin: 50% 30%;
   animation: studioIdle 3.8s ease-in-out infinite;
 }
-/* Clean framing: entire face, bangs, ears, and tiara stay 100% visible — never chopped! */
-#studioViewport.zoom-face #studioCanvas { transform: scale(1.48) translateY(3%); }
-#studioViewport.zoom-head #studioCanvas { transform: scale(1.22) translateY(2%); }
-#studioViewport.zoom-full #studioCanvas { transform: scale(0.98) translateY(0%); transform-origin: 50% 50%; }
+/* Clean framing: entire face, bangs, ears, high ponytail, and tiara stay 100% visible! */
+#studioViewport.zoom-face #studioCanvas { transform: scale(1.42) translateY(4%); transform-origin: 50% 28%; }
+#studioViewport.zoom-head #studioCanvas { transform: scale(1.16) translateY(5%); transform-origin: 50% 22%; }
+#studioViewport.zoom-full #studioCanvas { transform: scale(0.96) translateY(0%); transform-origin: 50% 50%; }
 
 /* Clean Bottom Dock Bar inside Stage (never overlaps face or hair!) */
 #stageDock {
@@ -1131,6 +1131,140 @@ html, body {
   font-size: 14px;
   font-weight: 800;
   min-height: 20px;
+}
+
+/* Visual Haircut & Pet Preview Picture Cards (kid-friendly, zero reading needed!) */
+.picCard {
+  width: 84px;
+  background: #fff;
+  border: 2.5px solid #e9d8fd;
+  border-radius: 18px;
+  padding: 5px 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  font-family: inherit;
+  box-shadow: 0 3px 8px rgba(90, 24, 154, 0.1);
+  transition: transform 0.12s;
+}
+.picCard:active { transform: scale(0.93); }
+.picCard.picked {
+  border-color: var(--pink);
+  background: #fff0f7;
+  box-shadow: 0 0 0 2.5px var(--gold), 0 4px 12px rgba(255, 45, 149, 0.28);
+}
+.picThumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #fff2f9, #efe0ff);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.picThumb.hairThumb canvas {
+  width: 100%;
+  height: auto;
+  transform: scale(1.55) translateY(-6%);
+  transform-origin: top center;
+}
+.picThumb.petThumb canvas {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+}
+.picLbl {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--deep);
+  text-align: center;
+  line-height: 1.1;
+}
+
+/* Mobile-First Kid-Friendly Studio Polish (< 860px phones!) */
+@media (max-width: 859px) {
+  #testToggleBtn {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    font-size: 16px;
+    left: 8px;
+    top: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #testToggleBtn .btnLbl { display: none; }
+  #muteBtn {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+    right: 8px;
+    top: 8px;
+  }
+  #screen-studio {
+    padding: 6px 6px 8px;
+    gap: 4px;
+  }
+  #studioHeader {
+    padding-left: 42px;
+    padding-right: 42px;
+    gap: 4px;
+  }
+  #themePill {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .toolBtn {
+    padding: 6px 9px;
+    font-size: 15px;
+  }
+  .toolBtn .btnLbl { display: none; }
+  .hideMobile { display: none !important; }
+  #stageWrap { padding: 2px 4px 6px; }
+  #stageDock { padding: 3px 7px; gap: 5px; }
+  .dockPill { padding: 4px 8px; font-size: 11px; }
+  #wardrobeSheet {
+    padding: 8px 8px 10px;
+    border-radius: 24px;
+    gap: 6px;
+  }
+  #mainTabs {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    width: 100%;
+    gap: 4px;
+  }
+  .tabBtn {
+    flex-direction: column;
+    justify-content: center;
+    padding: 6px 2px;
+    border-radius: 16px;
+    gap: 2px;
+  }
+  .tabIco { font-size: 20px; line-height: 1; }
+  .tabTxt { font-size: 10px; font-weight: 900; }
+  #subPills {
+    justify-content: center;
+    gap: 5px;
+  }
+  .subPill {
+    font-size: 13px;
+    padding: 6px 12px;
+  }
+  #trayContent {
+    max-height: 30vh;
+    min-height: 148px;
+  }
+  #runwayBtn {
+    padding: 10px 16px;
+    font-size: 16px;
+  }
+  .picCard { width: 76px; }
+  .picThumb { width: 58px; height: 58px; }
 }
 
 /* Desktop / iPad Landscape Split-Screen Studio! */

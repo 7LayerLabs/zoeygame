@@ -314,19 +314,28 @@ try {
   pickVoice();
 } catch (_) {}
 
+// Normalize phonetic pronunciation for TTS engines so "Zoey" is ALWAYS spoken "ZOH-ee"
+// (never "Zoy" or "Zoo-ee") while keeping "Zoey" spelled cleanly on screen!
+function toSpokenText(text) {
+  return String(text || "")
+    .replace(/\bZoey's\b/gi, "Zoh-ee's")
+    .replace(/\bZoey\b/gi, "Zoh-ee");
+}
+
 export function say(text) {
   if (MUTED || !text) return;
+  const spoken = toSpokenText(text);
   try {
     if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.speech) {
-      window.webkit.messageHandlers.speech.postMessage(text);
+      window.webkit.messageHandlers.speech.postMessage(spoken);
       return;
     }
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(spoken);
     if (!VOICE) pickVoice();
     if (VOICE) u.voice = VOICE;
-    u.pitch = 1.1;
-    u.rate = 1.02;
+    u.pitch = 1.08;
+    u.rate = 0.98;
     speechSynthesis.speak(u);
   } catch (_) {}
 }
