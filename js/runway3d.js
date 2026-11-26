@@ -7,7 +7,7 @@ import * as THREE from "../vendor/three.module.js";
 import { DOLL_W, DOLL_H, compositeDoll } from "./dollEngine.js";
 import { drawPet } from "./pets.js";
 import { stepWasmPhysics, triggerPhysicsJolt } from "./wasmBridge.js";
-import { applause, cameraShutter, sparkleChime, startRunwayMusic, stopRunwayMusic } from "./audio.js";
+import { applause, cameraShutter, sparkleChime, startRunwayMusic, stopRunwayMusic } from "./audio.js?v=5";
 
 // Exact measured pixel Y of shoe soles on 832x1248 canvas (body.png y1=1082, shoes y1=1084..1097)
 const FOOT_SOLE_Y = 1094;

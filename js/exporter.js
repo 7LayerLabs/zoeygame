@@ -1,6 +1,6 @@
 // Zoey's Runway v3 — Magazine Cover PNG Exporter, Animated Video Highlight Reel Recorder & iOS Photos Bridge
 import { DOLL_W, DOLL_H, compositeDoll } from "./dollEngine.js";
-import { cameraShutter, fanfare } from "./audio.js";
+import { cameraShutter, fanfare } from "./audio.js?v=5";
 
 function drawMagazineCoverToCanvas(ctx, W, H, dollCanvas, meta) {
   // Glossy editorial pink-pearl gradient background

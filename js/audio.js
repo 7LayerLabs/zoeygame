@@ -1,11 +1,17 @@
-// Zoey's Runway v3 — Rich Web Audio Synthesizer, Runway Beat Engine, SFX & iOS Swift Bridge
+// Zoey's Runway v4 — Studio Neural Multi-Voice Player, Web Audio Synthesizer, Runway Beat Engine & SFX
 
 let AC = null;
 let MUTED = false;
-let VOICE = null;
 let beatInterval = null;
 let beatStep = 0;
 let currentTrack = "pop"; // "pop" | "fairy" | "rock" | "disco"
+let voiceActive = false;
+let voToken = 0;
+let voSource = null;
+let voFallbackEl = null;
+let voCurrentPromise = Promise.resolve();
+const voBufferCache = new Map();
+const voRawCache = new Map();
 
 export const DJ_TRACKS = [
   { id: "pop",   label: "💃 Pop Star" },
@@ -38,7 +44,7 @@ export function setMuted(m) {
   MUTED = !!m;
   if (MUTED) {
     stopRunwayMusic();
-    try { speechSynthesis.cancel(); } catch (_) {}
+    stopVoice();
   }
 }
 
@@ -48,6 +54,8 @@ export function isMuted() {
 
 export function unlockAudio() {
   ac();
+  // Passively warm the welcome voice clip in RAM so the first tap speaks with zero lag
+  prefetchVoice("welcome_title");
 }
 
 // Native iOS SwiftUI WKWebView haptic bridge (no-op in normal browser)
@@ -239,13 +247,15 @@ export function startRunwayMusic() {
       const c = ac();
       if (!c) return;
       const now = c.currentTime;
+      // Gently duck DJ beat whenever the Host or Judges are speaking so voiceovers cut through crystal-clear!
+      const duck = voiceActive ? 0.34 : 1.0;
       // Kick drum
       if (beatStep % 2 === 0 && currentTrack !== "fairy") {
         const ko = c.createOscillator(), kg = c.createGain();
         ko.type = "sine";
         ko.frequency.setValueAtTime(currentTrack === "rock" ? 165 : 140, now);
         ko.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-        kg.gain.setValueAtTime(0.34, now);
+        kg.gain.setValueAtTime(0.34 * duck, now);
         kg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         ko.connect(kg); kg.connect(c.destination);
         ko.start(now); ko.stop(now + 0.17);
@@ -257,7 +267,7 @@ export function startRunwayMusic() {
         const d = buf.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
         const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-        f.type = "highpass"; f.frequency.value = 6000; g.gain.value = 0.1;
+        f.type = "highpass"; f.frequency.value = 6000; g.gain.value = 0.1 * duck;
         s.buffer = buf; s.connect(f); f.connect(g); g.connect(c.destination);
         s.start(now);
       }
@@ -265,7 +275,7 @@ export function startRunwayMusic() {
       const bo = c.createOscillator(), bg = c.createGain();
       bo.type = tr.wave;
       bo.frequency.setValueAtTime(tr.bass[beatStep % tr.bass.length], now);
-      bg.gain.setValueAtTime(currentTrack === "rock" ? 0.08 : 0.13, now);
+      bg.gain.setValueAtTime((currentTrack === "rock" ? 0.08 : 0.13) * duck, now);
       bg.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
       bo.connect(bg); bg.connect(c.destination);
       bo.start(now); bo.stop(now + 0.21);
@@ -276,7 +286,7 @@ export function startRunwayMusic() {
         so.type = "sine";
         const idx = currentTrack === "fairy" ? beatStep : Math.floor(beatStep / 2);
         so.frequency.setValueAtTime(tr.lead[idx % tr.lead.length], now);
-        sg.gain.setValueAtTime(currentTrack === "fairy" ? 0.11 : 0.08, now);
+        sg.gain.setValueAtTime((currentTrack === "fairy" ? 0.11 : 0.08) * duck, now);
         sg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
         so.connect(sg); sg.connect(c.destination);
         so.start(now); so.stop(now + 0.29);
@@ -295,47 +305,151 @@ export function stopRunwayMusic() {
   }
 }
 
-// ---------- Speech Synthesis (with iOS native bridge support) ----------
-function pickVoice() {
-  try {
-    const vs = speechSynthesis.getVoices();
-    VOICE =
-      vs.find(v => /(aria|jenny|michelle|sonia|natasha|emma|ava).*(natural|online)/i.test(v.name)) ||
-      vs.find(v => /natural|online/i.test(v.name) && /^en/i.test(v.lang) && !/male|guy|davis|andrew|brian|christopher|eric|roger|steffan/i.test(v.name)) ||
-      vs.find(v => /google us english/i.test(v.name)) ||
-      vs.find(v => /samantha|karen|moira|tessa|victoria|female|zira/i.test(v.name) && /^en/i.test(v.lang)) ||
-      vs.find(v => /^en/i.test(v.lang)) ||
-      null;
-  } catch (_) {}
+// ---------- Studio Neural Multi-Voice Player (Zero Robotic Browser TTS!) ----------
+export function prefetchVoice(key) {
+  if (!key || voBufferCache.has(key) || voRawCache.has(key)) return;
+  const p = fetch("audio/vo/" + key + ".mp3")
+    .then(r => (r.ok ? r.arrayBuffer() : null))
+    .catch(() => null);
+  voRawCache.set(key, p);
 }
 
-try {
-  speechSynthesis.onvoiceschanged = pickVoice;
-  pickVoice();
-} catch (_) {}
-
-// Normalize phonetic pronunciation for TTS engines so "Zoey" is ALWAYS spoken "ZOH-ee"
-// (never "Zoy" or "Zoo-ee") while keeping "Zoey" spelled cleanly on screen!
-function toSpokenText(text) {
-  return String(text || "")
-    .replace(/\bZoey's\b/gi, "Zoh-ee's")
-    .replace(/\bZoey\b/gi, "Zoh-ee");
-}
-
-export function say(text) {
-  if (MUTED || !text) return;
-  const spoken = toSpokenText(text);
+async function loadVoiceBuffer(key) {
+  if (voBufferCache.has(key)) return voBufferCache.get(key);
+  const c = ac();
+  if (!c) return null;
   try {
-    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.speech) {
-      window.webkit.messageHandlers.speech.postMessage(spoken);
-      return;
+    let rawPromise = voRawCache.get(key);
+    if (!rawPromise) {
+      rawPromise = fetch("audio/vo/" + key + ".mp3")
+        .then(r => (r.ok ? r.arrayBuffer() : null))
+        .catch(() => null);
+      voRawCache.set(key, rawPromise);
     }
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(spoken);
-    if (!VOICE) pickVoice();
-    if (VOICE) u.voice = VOICE;
-    u.pitch = 1.08;
-    u.rate = 0.98;
-    speechSynthesis.speak(u);
-  } catch (_) {}
+    const raw = await rawPromise;
+    if (!raw) return null;
+    const decoded = await c.decodeAudioData(raw.slice(0));
+    voBufferCache.set(key, decoded);
+    return decoded;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function stopVoice() {
+  voToken++;
+  voiceActive = false;
+  if (voSource) {
+    try { voSource.onended = null; voSource.stop(); } catch (_) {}
+    voSource = null;
+  }
+  if (voFallbackEl) {
+    try { voFallbackEl.pause(); voFallbackEl.currentTime = 0; } catch (_) {}
+  }
+}
+
+async function playSingleClip(key, token) {
+  if (MUTED || !key || token !== voToken) return;
+  const c = ac();
+  const buf = await loadVoiceBuffer(key);
+  if (MUTED || token !== voToken) return;
+
+  if (c && buf) {
+    if (c.state === "suspended") {
+      await c.resume().catch(() => {});
+    }
+    if (MUTED || token !== voToken) return;
+    await new Promise(resolve => {
+      try {
+        const src = c.createBufferSource();
+        const g = c.createGain();
+        src.buffer = buf;
+        g.gain.value = 1.05;
+        src.connect(g);
+        g.connect(c.destination);
+        voSource = src;
+        voiceActive = true;
+        src.onended = () => {
+          if (voSource === src) voSource = null;
+          resolve();
+        };
+        src.start(0);
+      } catch (_) {
+        resolve();
+      }
+    });
+    return;
+  }
+
+  // HTMLAudioElement fallback if Web Audio decode isn't available
+  await new Promise(resolve => {
+    try {
+      if (!voFallbackEl) {
+        voFallbackEl = new Audio();
+        voFallbackEl.playsInline = true;
+      }
+      voFallbackEl.src = "audio/vo/" + key + ".mp3";
+      voiceActive = true;
+      const done = () => {
+        voFallbackEl.onended = null;
+        voFallbackEl.onerror = null;
+        resolve();
+      };
+      voFallbackEl.onended = done;
+      voFallbackEl.onerror = done;
+      const p = voFallbackEl.play();
+      if (p && p.catch) p.catch(done);
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+export function playVoiceSeq(keys) {
+  const list = (Array.isArray(keys) ? keys : [keys]).filter(Boolean);
+  stopVoice();
+  if (MUTED || !list.length) {
+    voCurrentPromise = Promise.resolve();
+    return voCurrentPromise;
+  }
+  const token = voToken;
+  list.forEach(prefetchVoice);
+  voCurrentPromise = (async () => {
+    for (let i = 0; i < list.length; i++) {
+      if (MUTED || token !== voToken) break;
+      await playSingleClip(list[i], token);
+      if (i < list.length - 1 && !MUTED && token === voToken) {
+        await new Promise(r => setTimeout(r, 110));
+      }
+    }
+    if (token === voToken) voiceActive = false;
+  })();
+  return voCurrentPromise;
+}
+
+export function playVoice(key) {
+  return playVoiceSeq([key]);
+}
+
+// Waits at least minMs, or until the active voice clip finishes (capped at maxMs) + natural breath
+export async function waitVoice(minMs = 1500, maxMs = 6800) {
+  const t0 = performance.now();
+  if (!MUTED && voiceActive) {
+    await Promise.race([
+      voCurrentPromise,
+      new Promise(r => setTimeout(r, maxMs))
+    ]);
+    const elapsed = performance.now() - t0;
+    const rem = Math.max(180, minMs - elapsed);
+    await new Promise(r => setTimeout(r, rem));
+  } else {
+    await new Promise(r => setTimeout(r, minMs));
+  }
+}
+
+export function say(text, clipKey = null) {
+  if (MUTED) return;
+  if (clipKey) {
+    playVoice(clipKey);
+  }
 }

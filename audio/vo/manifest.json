@@ -1,0 +1,765 @@
+{
+  "bonus_hype": {
+    "file": "audio/vo/bonus_hype.mp3",
+    "role": "host",
+    "text": "Superstar bonus! Extra points for nailing the theme and hyping the crowd!",
+    "bytes": 29181,
+    "duration": 4.76
+  },
+  "bonus_theme": {
+    "file": "audio/vo/bonus_theme.mp3",
+    "role": "host",
+    "text": "Theme bonus! Extra points for nailing today's challenge!",
+    "bytes": 23853,
+    "duration": 3.87
+  },
+  "close_chloe": {
+    "file": "audio/vo/close_chloe.mp3",
+    "role": "host",
+    "text": "Ooh, so close! Let's try one more walk, Chloe!",
+    "bytes": 24429,
+    "duration": 3.98
+  },
+  "close_hana": {
+    "file": "audio/vo/close_hana.mp3",
+    "role": "host",
+    "text": "Ooh, so close! Let's try one more walk, Hana!",
+    "bytes": 24141,
+    "duration": 3.92
+  },
+  "close_leo": {
+    "file": "audio/vo/close_leo.mp3",
+    "role": "host",
+    "text": "Ooh, so close! Let's try one more walk, Leo!",
+    "bytes": 24285,
+    "duration": 3.95
+  },
+  "close_luna": {
+    "file": "audio/vo/close_luna.mp3",
+    "role": "host",
+    "text": "Ooh, so close! Let's try one more walk, Luna!",
+    "bytes": 24141,
+    "duration": 3.93
+  },
+  "close_maya": {
+    "file": "audio/vo/close_maya.mp3",
+    "role": "host",
+    "text": "Ooh, so close! Let's try one more walk, Maya!",
+    "bytes": 24141,
+    "duration": 3.93
+  },
+  "close_zoey": {
+    "file": "audio/vo/close_zoey.mp3",
+    "role": "host",
+    "text": "Ooh, so close! Let's try one more walk, Zoey!",
+    "bytes": 24573,
+    "duration": 3.99
+  },
+  "coco_acc": {
+    "file": "audio/vo/coco_acc.mp3",
+    "role": "coco",
+    "text": "Look at those cute accessories! Every detail sparkles!",
+    "bytes": 27741,
+    "duration": 4.53
+  },
+  "coco_gen": {
+    "file": "audio/vo/coco_gen.mp3",
+    "role": "coco",
+    "text": "What a superstar smile! I love, love, love it!",
+    "bytes": 27021,
+    "duration": 4.4
+  },
+  "coco_hair": {
+    "file": "audio/vo/coco_hair.mp3",
+    "role": "coco",
+    "text": "Ooh, your hair is so bouncy and fabulous! Love it!",
+    "bytes": 28029,
+    "duration": 4.56
+  },
+  "coco_makeup": {
+    "file": "audio/vo/coco_makeup.mp3",
+    "role": "coco",
+    "text": "Ooh, I am obsessed with your makeup! Those colors pop!",
+    "bytes": 26733,
+    "duration": 4.36
+  },
+  "coco_outfit": {
+    "file": "audio/vo/coco_outfit.mp3",
+    "role": "coco",
+    "text": "That outfit is a total showstopper! Meow!",
+    "bytes": 22269,
+    "duration": 3.62
+  },
+  "coco_shoes": {
+    "file": "audio/vo/coco_shoes.mp3",
+    "role": "coco",
+    "text": "Those shoes are adorable! Total catwalk goals!",
+    "bytes": 25149,
+    "duration": 4.1
+  },
+  "coco_theme": {
+    "file": "audio/vo/coco_theme.mp3",
+    "role": "coco",
+    "text": "Purr-fection! You nailed today's challenge theme!",
+    "bytes": 23277,
+    "duration": 3.78
+  },
+  "cpu_nice": {
+    "file": "audio/vo/cpu_nice.mp3",
+    "role": "pearl",
+    "text": "That was a lovely walk! Well done!",
+    "bytes": 16077,
+    "duration": 2.58
+  },
+  "cpu_silly_0": {
+    "file": "audio/vo/cpu_silly_0.mp3",
+    "role": "coco",
+    "text": "Hmm... well, that is certainly an interesting choice!",
+    "bytes": 25869,
+    "duration": 4.21
+  },
+  "cpu_silly_1": {
+    "file": "audio/vo/cpu_silly_1.mp3",
+    "role": "rocky",
+    "text": "Whoa, bold! Very, very bold!",
+    "bytes": 19677,
+    "duration": 3.18
+  },
+  "cpu_silly_2": {
+    "file": "audio/vo/cpu_silly_2.mp3",
+    "role": "pearl",
+    "text": "Oh dear, maybe just a tiny bit more practice, sweetheart!",
+    "bytes": 23997,
+    "duration": 3.91
+  },
+  "fresh_start": {
+    "file": "audio/vo/fresh_start.mp3",
+    "role": "host",
+    "text": "All fresh and ready for a brand new look!",
+    "bytes": 13053,
+    "duration": 2.07
+  },
+  "go_chloe": {
+    "file": "audio/vo/go_chloe.mp3",
+    "role": "host",
+    "text": "Go Chloe, go! Work that runway and strike a pose!",
+    "bytes": 24573,
+    "duration": 3.99
+  },
+  "go_hana": {
+    "file": "audio/vo/go_hana.mp3",
+    "role": "host",
+    "text": "Go Hana, go! Work that runway and strike a pose!",
+    "bytes": 24141,
+    "duration": 3.93
+  },
+  "go_leo": {
+    "file": "audio/vo/go_leo.mp3",
+    "role": "host",
+    "text": "Go Leo, go! Work that runway and strike a pose!",
+    "bytes": 24429,
+    "duration": 3.97
+  },
+  "go_luna": {
+    "file": "audio/vo/go_luna.mp3",
+    "role": "host",
+    "text": "Go Luna, go! Work that runway and strike a pose!",
+    "bytes": 24141,
+    "duration": 3.92
+  },
+  "go_maya": {
+    "file": "audio/vo/go_maya.mp3",
+    "role": "host",
+    "text": "Go Maya, go! Work that runway and strike a pose!",
+    "bytes": 23853,
+    "duration": 3.87
+  },
+  "go_zoey": {
+    "file": "audio/vo/go_zoey.mp3",
+    "role": "host",
+    "text": "Go Zoey, go! Work that runway and strike a pose!",
+    "bytes": 24285,
+    "duration": 3.94
+  },
+  "here_comes_chloe": {
+    "file": "audio/vo/here_comes_chloe.mp3",
+    "role": "host",
+    "text": "Here comes Chloe!",
+    "bytes": 6573,
+    "duration": 1.0
+  },
+  "here_comes_hana": {
+    "file": "audio/vo/here_comes_hana.mp3",
+    "role": "host",
+    "text": "Here comes Hana!",
+    "bytes": 5997,
+    "duration": 0.9
+  },
+  "here_comes_leo": {
+    "file": "audio/vo/here_comes_leo.mp3",
+    "role": "host",
+    "text": "Here comes Leo!",
+    "bytes": 6573,
+    "duration": 0.99
+  },
+  "here_comes_luna": {
+    "file": "audio/vo/here_comes_luna.mp3",
+    "role": "host",
+    "text": "Here comes Luna!",
+    "bytes": 6285,
+    "duration": 0.95
+  },
+  "here_comes_maya": {
+    "file": "audio/vo/here_comes_maya.mp3",
+    "role": "host",
+    "text": "Here comes Maya!",
+    "bytes": 6429,
+    "duration": 0.97
+  },
+  "here_comes_zoey": {
+    "file": "audio/vo/here_comes_zoey.mp3",
+    "role": "host",
+    "text": "Here comes Zoey!",
+    "bytes": 6429,
+    "duration": 0.96
+  },
+  "judges_ask_chloe": {
+    "file": "audio/vo/judges_ask_chloe.mp3",
+    "role": "host",
+    "text": "Judges, what do we think of Chloe's look?",
+    "bytes": 13341,
+    "duration": 2.12
+  },
+  "judges_ask_hana": {
+    "file": "audio/vo/judges_ask_hana.mp3",
+    "role": "host",
+    "text": "Judges, what do we think of Hana's look?",
+    "bytes": 13341,
+    "duration": 2.12
+  },
+  "judges_ask_leo": {
+    "file": "audio/vo/judges_ask_leo.mp3",
+    "role": "host",
+    "text": "Judges, what do we think of Leo's look?",
+    "bytes": 13197,
+    "duration": 2.1
+  },
+  "judges_ask_luna": {
+    "file": "audio/vo/judges_ask_luna.mp3",
+    "role": "host",
+    "text": "Judges, what do we think of Luna's look?",
+    "bytes": 13197,
+    "duration": 2.11
+  },
+  "judges_ask_maya": {
+    "file": "audio/vo/judges_ask_maya.mp3",
+    "role": "host",
+    "text": "Judges, what do we think of Maya's look?",
+    "bytes": 13197,
+    "duration": 2.1
+  },
+  "judges_ask_zoey": {
+    "file": "audio/vo/judges_ask_zoey.mp3",
+    "role": "host",
+    "text": "Judges, what do we think of Zoey's look?",
+    "bytes": 12909,
+    "duration": 2.06
+  },
+  "legend_chloe": {
+    "file": "audio/vo/legend_chloe.mp3",
+    "role": "host",
+    "text": "Chloe wins! You are officially a fashion legend!",
+    "bytes": 22557,
+    "duration": 3.67
+  },
+  "legend_hana": {
+    "file": "audio/vo/legend_hana.mp3",
+    "role": "host",
+    "text": "Hana wins! You are officially a fashion legend!",
+    "bytes": 22269,
+    "duration": 3.61
+  },
+  "legend_leo": {
+    "file": "audio/vo/legend_leo.mp3",
+    "role": "host",
+    "text": "Leo wins! You are officially a fashion legend!",
+    "bytes": 22557,
+    "duration": 3.66
+  },
+  "legend_luna": {
+    "file": "audio/vo/legend_luna.mp3",
+    "role": "host",
+    "text": "Luna wins! You are officially a fashion legend!",
+    "bytes": 22557,
+    "duration": 3.65
+  },
+  "legend_maya": {
+    "file": "audio/vo/legend_maya.mp3",
+    "role": "host",
+    "text": "Maya wins! You are officially a fashion legend!",
+    "bytes": 22701,
+    "duration": 3.68
+  },
+  "legend_zoey": {
+    "file": "audio/vo/legend_zoey.mp3",
+    "role": "host",
+    "text": "Zoey wins! You are officially a fashion legend!",
+    "bytes": 22845,
+    "duration": 3.71
+  },
+  "need_stars": {
+    "file": "audio/vo/need_stars.mp3",
+    "role": "host",
+    "text": "Win a few more shows to earn stars for that one!",
+    "bytes": 15213,
+    "duration": 2.45
+  },
+  "next_venue_city": {
+    "file": "audio/vo/next_venue_city.mp3",
+    "role": "host",
+    "text": "Amazing win! Next stop: Boston Style Show!",
+    "bytes": 23997,
+    "duration": 3.91
+  },
+  "next_venue_mall": {
+    "file": "audio/vo/next_venue_mall.mp3",
+    "role": "host",
+    "text": "Amazing win! Next stop: Nashua Mall Show!",
+    "bytes": 23277,
+    "duration": 3.78
+  },
+  "next_venue_ny": {
+    "file": "audio/vo/next_venue_ny.mp3",
+    "role": "host",
+    "text": "Amazing win! Next stop: New York Fashion Week!",
+    "bytes": 23421,
+    "duration": 3.81
+  },
+  "next_venue_paris": {
+    "file": "audio/vo/next_venue_paris.mp3",
+    "role": "host",
+    "text": "Amazing win! Next stop: Paris Fashion Week!",
+    "bytes": 23277,
+    "duration": 3.79
+  },
+  "next_venue_tv": {
+    "file": "audio/vo/next_venue_tv.mp3",
+    "role": "host",
+    "text": "Amazing win! Next stop: Sunshine TV Show!",
+    "bytes": 24717,
+    "duration": 4.02
+  },
+  "pearl_acc": {
+    "file": "audio/vo/pearl_acc.mp3",
+    "role": "pearl",
+    "text": "Such charming accessories, sweetheart! Simply delightful!",
+    "bytes": 26877,
+    "duration": 4.38
+  },
+  "pearl_gen": {
+    "file": "audio/vo/pearl_gen.mp3",
+    "role": "pearl",
+    "text": "Pure fashion magic! Grandma is so proud of you!",
+    "bytes": 22125,
+    "duration": 3.58
+  },
+  "pearl_hair": {
+    "file": "audio/vo/pearl_hair.mp3",
+    "role": "pearl",
+    "text": "Your hair looks absolutely wonderful today, darling!",
+    "bytes": 20397,
+    "duration": 3.3
+  },
+  "pearl_makeup": {
+    "file": "audio/vo/pearl_makeup.mp3",
+    "role": "pearl",
+    "text": "Look at that glowing makeup, sweetheart! So glamorous!",
+    "bytes": 25149,
+    "duration": 4.08
+  },
+  "pearl_outfit": {
+    "file": "audio/vo/pearl_outfit.mp3",
+    "role": "pearl",
+    "text": "Oh my, that outfit and fabric look gorgeous on you, dear!",
+    "bytes": 23133,
+    "duration": 3.75
+  },
+  "pearl_shoes": {
+    "file": "audio/vo/pearl_shoes.mp3",
+    "role": "pearl",
+    "text": "What lovely shoes, dear! You walked in them so gracefully!",
+    "bytes": 25581,
+    "duration": 4.16
+  },
+  "pearl_theme": {
+    "file": "audio/vo/pearl_theme.mp3",
+    "role": "pearl",
+    "text": "Spot on for today's theme, darling! Simply magical!",
+    "bytes": 24861,
+    "duration": 4.05
+  },
+  "photo_saved": {
+    "file": "audio/vo/photo_saved.mp3",
+    "role": "host",
+    "text": "Cheese! Superstar photo saved!",
+    "bytes": 18381,
+    "duration": 2.96
+  },
+  "rival_bella": {
+    "file": "audio/vo/rival_bella.mp3",
+    "role": "host",
+    "text": "Next on the runway, Robo-Bella!",
+    "bytes": 12045,
+    "duration": 1.9
+  },
+  "rival_cocochic": {
+    "file": "audio/vo/rival_cocochic.mp3",
+    "role": "host",
+    "text": "Next on the runway, Coco Chic!",
+    "bytes": 11757,
+    "duration": 1.86
+  },
+  "rival_gwen": {
+    "file": "audio/vo/rival_gwen.mp3",
+    "role": "host",
+    "text": "Next on the runway, Glitter Gwen!",
+    "bytes": 12621,
+    "duration": 2.0
+  },
+  "rival_mystique": {
+    "file": "audio/vo/rival_mystique.mp3",
+    "role": "host",
+    "text": "Next on the runway, Madame Mystique!",
+    "bytes": 12621,
+    "duration": 2.0
+  },
+  "rival_nina": {
+    "file": "audio/vo/rival_nina.mp3",
+    "role": "host",
+    "text": "Next on the runway, Neon Nina!",
+    "bytes": 12765,
+    "duration": 2.03
+  },
+  "rival_ruby": {
+    "file": "audio/vo/rival_ruby.mp3",
+    "role": "host",
+    "text": "Next on the runway, Ruby Runway!",
+    "bytes": 13341,
+    "duration": 2.13
+  },
+  "rival_sally": {
+    "file": "audio/vo/rival_sally.mp3",
+    "role": "host",
+    "text": "Next on the runway, Sparkle Sally!",
+    "bytes": 13629,
+    "duration": 2.17
+  },
+  "rival_tessa": {
+    "file": "audio/vo/rival_tessa.mp3",
+    "role": "host",
+    "text": "Next on the runway, Tessa Twirl!",
+    "bytes": 12621,
+    "duration": 2.01
+  },
+  "rocky_acc": {
+    "file": "audio/vo/rocky_acc.mp3",
+    "role": "rocky",
+    "text": "Sweet accessories! That extra bling brings the star power!",
+    "bytes": 24573,
+    "duration": 3.99
+  },
+  "rocky_gen": {
+    "file": "audio/vo/rocky_gen.mp3",
+    "role": "rocky",
+    "text": "The walk, the confidence, the style! You owned that stage!",
+    "bytes": 25293,
+    "duration": 4.11
+  },
+  "rocky_hair": {
+    "file": "audio/vo/rocky_hair.mp3",
+    "role": "rocky",
+    "text": "Awesome hairstyle! Rock-star energy all the way!",
+    "bytes": 21981,
+    "duration": 3.55
+  },
+  "rocky_makeup": {
+    "file": "audio/vo/rocky_makeup.mp3",
+    "role": "rocky",
+    "text": "Fierce glam! The crowd is going wild for this look!",
+    "bytes": 21405,
+    "duration": 3.47
+  },
+  "rocky_outfit": {
+    "file": "audio/vo/rocky_outfit.mp3",
+    "role": "rocky",
+    "text": "Whoa! That whole outfit rocks the runway!",
+    "bytes": 19389,
+    "duration": 3.12
+  },
+  "rocky_shoes": {
+    "file": "audio/vo/rocky_shoes.mp3",
+    "role": "rocky",
+    "text": "Check out those kicks! Serious superstar vibes!",
+    "bytes": 21981,
+    "duration": 3.57
+  },
+  "rocky_theme": {
+    "file": "audio/vo/rocky_theme.mp3",
+    "role": "rocky",
+    "text": "Boom! Totally crushed the challenge theme! Ten out of ten!",
+    "bytes": 29757,
+    "duration": 4.87
+  },
+  "starring_chloe": {
+    "file": "audio/vo/starring_chloe.mp3",
+    "role": "host",
+    "text": "Starring Chloe!",
+    "bytes": 6573,
+    "duration": 1.0
+  },
+  "starring_hana": {
+    "file": "audio/vo/starring_hana.mp3",
+    "role": "host",
+    "text": "Starring Hana!",
+    "bytes": 6285,
+    "duration": 0.95
+  },
+  "starring_leo": {
+    "file": "audio/vo/starring_leo.mp3",
+    "role": "host",
+    "text": "Starring Leo!",
+    "bytes": 6573,
+    "duration": 1.0
+  },
+  "starring_luna": {
+    "file": "audio/vo/starring_luna.mp3",
+    "role": "host",
+    "text": "Starring Luna!",
+    "bytes": 6285,
+    "duration": 0.94
+  },
+  "starring_maya": {
+    "file": "audio/vo/starring_maya.mp3",
+    "role": "host",
+    "text": "Starring Maya!",
+    "bytes": 6141,
+    "duration": 0.92
+  },
+  "starring_zoey": {
+    "file": "audio/vo/starring_zoey.mp3",
+    "role": "host",
+    "text": "Starring Zoey!",
+    "bytes": 6285,
+    "duration": 0.94
+  },
+  "theme_beach": {
+    "file": "audio/vo/theme_beach.mp3",
+    "role": "host",
+    "text": "Today's challenge is Beach Day! Sunshine, splashes, and flip-flop fun!",
+    "bytes": 32349,
+    "duration": 5.29
+  },
+  "theme_disco": {
+    "file": "audio/vo/theme_disco.mp3",
+    "role": "host",
+    "text": "Today's challenge is Neon Disco! Glitter ball spinning, lights flashing!",
+    "bytes": 29469,
+    "duration": 4.82
+  },
+  "theme_garden": {
+    "file": "audio/vo/theme_garden.mp3",
+    "role": "host",
+    "text": "Today's challenge is Garden Party! Flowers, butterflies, and fresh air!",
+    "bytes": 31485,
+    "duration": 5.15
+  },
+  "theme_mermaid": {
+    "file": "audio/vo/theme_mermaid.mp3",
+    "role": "host",
+    "text": "Today's challenge is Mermaid Magic! Shimmery scales under the sea!",
+    "bytes": 27597,
+    "duration": 4.5
+  },
+  "theme_moviestar": {
+    "file": "audio/vo/theme_moviestar.mp3",
+    "role": "host",
+    "text": "Today's challenge is Movie Star Night! Red carpet, flashing cameras, fancy fancy!",
+    "bytes": 35661,
+    "duration": 5.83
+  },
+  "theme_pajama": {
+    "file": "audio/vo/theme_pajama.mp3",
+    "role": "host",
+    "text": "Today's challenge is Pajama Party! Comfy, cute, and up past bedtime!",
+    "bytes": 31485,
+    "duration": 5.14
+  },
+  "theme_princess": {
+    "file": "audio/vo/theme_princess.mp3",
+    "role": "host",
+    "text": "Today's challenge is Princess Ball! Gowns, crowns, and royal sparkle!",
+    "bytes": 31341,
+    "duration": 5.14
+  },
+  "theme_rockstar": {
+    "file": "audio/vo/theme_rockstar.mp3",
+    "role": "host",
+    "text": "Today's challenge is Rock Star! Loud, bold, and ready to shred!",
+    "bytes": 29613,
+    "duration": 4.84
+  },
+  "theme_unicorn": {
+    "file": "audio/vo/theme_unicorn.mp3",
+    "role": "host",
+    "text": "Today's challenge is Unicorn Dreams! Rainbows, magic, and all the colors!",
+    "bytes": 33357,
+    "duration": 5.45
+  },
+  "theme_winter": {
+    "file": "audio/vo/theme_winter.mp3",
+    "role": "host",
+    "text": "Today's challenge is Winter Wonderland! Snowy sparkle and cozy style!",
+    "bytes": 29325,
+    "duration": 4.79
+  },
+  "unlock_item": {
+    "file": "audio/vo/unlock_item.mp3",
+    "role": "host",
+    "text": "Yay! You unlocked something brand new!",
+    "bytes": 19101,
+    "duration": 3.09
+  },
+  "venue_welcome_city": {
+    "file": "audio/vo/venue_welcome_city.mp3",
+    "role": "host",
+    "text": "Live from the Boston Style Show!",
+    "bytes": 11613,
+    "duration": 1.84
+  },
+  "venue_welcome_mall": {
+    "file": "audio/vo/venue_welcome_mall.mp3",
+    "role": "host",
+    "text": "Live from the Nashua Mall Show!",
+    "bytes": 10605,
+    "duration": 1.67
+  },
+  "venue_welcome_ny": {
+    "file": "audio/vo/venue_welcome_ny.mp3",
+    "role": "host",
+    "text": "Live from New York Fashion Week!",
+    "bytes": 10749,
+    "duration": 1.69
+  },
+  "venue_welcome_paris": {
+    "file": "audio/vo/venue_welcome_paris.mp3",
+    "role": "host",
+    "text": "Live from Paris Fashion Week!",
+    "bytes": 10749,
+    "duration": 1.69
+  },
+  "venue_welcome_tv": {
+    "file": "audio/vo/venue_welcome_tv.mp3",
+    "role": "host",
+    "text": "Live from the Sunshine TV Show!",
+    "bytes": 12045,
+    "duration": 1.9
+  },
+  "welcome_title": {
+    "file": "audio/vo/welcome_title.mp3",
+    "role": "host",
+    "text": "Welcome to Zoey's Runway!",
+    "bytes": 9741,
+    "duration": 1.52
+  },
+  "wheel_10": {
+    "file": "audio/vo/wheel_10.mp3",
+    "role": "host",
+    "text": "Mega prize! Ten bonus stars!",
+    "bytes": 18813,
+    "duration": 3.03
+  },
+  "wheel_5": {
+    "file": "audio/vo/wheel_5.mp3",
+    "role": "host",
+    "text": "Woohoo! You won five bonus stars!",
+    "bytes": 19245,
+    "duration": 3.12
+  },
+  "wheel_6": {
+    "file": "audio/vo/wheel_6.mp3",
+    "role": "host",
+    "text": "Sparkle win! Six bonus stars!",
+    "bytes": 19245,
+    "duration": 3.1
+  },
+  "wheel_all_un": {
+    "file": "audio/vo/wheel_all_un.mp3",
+    "role": "host",
+    "text": "Everything is unlocked! Plus eight bonus stars!",
+    "bytes": 21405,
+    "duration": 3.46
+  },
+  "wheel_party": {
+    "file": "audio/vo/wheel_party.mp3",
+    "role": "host",
+    "text": "Confetti party! Plus four bonus stars!",
+    "bytes": 20541,
+    "duration": 3.31
+  },
+  "wheel_pet": {
+    "file": "audio/vo/wheel_pet.mp3",
+    "role": "host",
+    "text": "Yummy pet treat! Plus five bonus stars!",
+    "bytes": 21405,
+    "duration": 3.46
+  },
+  "wheel_unlock": {
+    "file": "audio/vo/wheel_unlock.mp3",
+    "role": "host",
+    "text": "Awesome! You won a free surprise unlock!",
+    "bytes": 19101,
+    "duration": 3.08
+  },
+  "win_chloe": {
+    "file": "audio/vo/win_chloe.mp3",
+    "role": "host",
+    "text": "Chloe wins! What a total superstar!",
+    "bytes": 20253,
+    "duration": 3.27
+  },
+  "win_hana": {
+    "file": "audio/vo/win_hana.mp3",
+    "role": "host",
+    "text": "Hana wins! What a total superstar!",
+    "bytes": 19821,
+    "duration": 3.21
+  },
+  "win_leo": {
+    "file": "audio/vo/win_leo.mp3",
+    "role": "host",
+    "text": "Leo wins! What a total superstar!",
+    "bytes": 20253,
+    "duration": 3.27
+  },
+  "win_luna": {
+    "file": "audio/vo/win_luna.mp3",
+    "role": "host",
+    "text": "Luna wins! What a total superstar!",
+    "bytes": 20109,
+    "duration": 3.26
+  },
+  "win_maya": {
+    "file": "audio/vo/win_maya.mp3",
+    "role": "host",
+    "text": "Maya wins! What a total superstar!",
+    "bytes": 20253,
+    "duration": 3.28
+  },
+  "win_zoey": {
+    "file": "audio/vo/win_zoey.mp3",
+    "role": "host",
+    "text": "Zoey wins! What a total superstar!",
+    "bytes": 20541,
+    "duration": 3.32
+  }
+}

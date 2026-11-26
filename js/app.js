@@ -13,15 +13,16 @@ import {
   triggerPhysicsJolt, applySwipePhysics, stepWasmPhysics, isPhysicsSimulating
 } from "./wasmBridge.js";
 import {
-  unlockAudio, ding, sparkleChime, fanfare, applause, say,
+  unlockAudio, ding, sparkleChime, fanfare, applause,
+  playVoice, playVoiceSeq, stopVoice, waitVoice, prefetchVoice,
   setMuted, isMuted, haptic, stopRunwayMusic,
   DJ_TRACKS, setTrack, getTrack, popNote, petChirp, wheelTick
-} from "./audio.js";
-import { Runway3D } from "./runway3d.js";
+} from "./audio.js?v=5";
+import { Runway3D } from "./runway3d.js?v=5";
 import {
   exportMagazineCoverPNG, exportRunwayHighlightVideo,
   BOOTH_FRAMES, renderPhotoBoothCanvas, downloadPhotoBoothPNG
-} from "./exporter.js";
+} from "./exporter.js?v=5";
 
 const $ = id => document.getElementById(id);
 const rand = arr => arr[Math.floor(Math.random() * arr.length)];
@@ -119,7 +120,7 @@ async function selectCharacter(charId, announce = true) {
   if (announce) {
     sparkleChime();
     showShadeToast(curChar().emoji + " Playing as " + curChar().name + "!");
-    say("Starring " + curChar().name + "!");
+    playVoice("starring_" + curChar().id);
   }
 }
 
@@ -280,7 +281,7 @@ function tryUnlock(el, key, id, displayName) {
     refreshHud();
     fanfare();
     confettiBurst();
-    say("You unlocked " + (displayName || id) + "!");
+    playVoice("unlock_item");
     showShadeToast("★ Unlocked " + (displayName || id) + "!");
     return true;
   }
@@ -289,7 +290,7 @@ function tryUnlock(el, key, id, displayName) {
   ding(280, 0.25);
   haptic("medium");
   showShadeToast("Need " + cost + " ★ (You have " + S.stars + " ★)");
-  say("Win more shows to earn stars for that one!");
+  playVoice("need_stars");
   return false;
 }
 
@@ -1119,7 +1120,7 @@ function refreshHud() {
     : "Next show: " + v.name + " (" + S.wins + "/" + v.need + " wins)";
 }
 
-function startRound() {
+function startRound(withWelcome = false) {
   const pool = THEMES.filter(t => t.id !== S.lastTheme);
   theme = rand(pool);
   S.lastTheme = theme.id;
@@ -1143,7 +1144,11 @@ function startRound() {
   $("pillDot").style.background = theme.bg;
   $("pillName").textContent = theme.name;
   showScreen("screen-theme");
-  say("Today's challenge: " + theme.name + "! " + theme.line);
+  if (withWelcome) {
+    playVoiceSeq(["welcome_title", "theme_" + theme.id]);
+  } else {
+    playVoice("theme_" + theme.id);
+  }
 }
 
 function themeMatches(L) {
@@ -1263,12 +1268,23 @@ function startStarPoppers() {
   starSpawnTimer = setInterval(spawnOne, 950);
 }
 
+const RIVAL_VO_IDS = ["sally", "bella", "tessa", "nina", "gwen", "cocochic", "ruby", "mystique"];
+let resultsRunId = 0;
+
 // ---------- 3D Three.js Runway Flow ----------
 async function startRunwayShow() {
   runwayAbort = false;
+  resultsRunId++;
   const v = curVenue();
-  const starName = curChar().name;
+  const ch = curChar();
+  const starName = ch.name;
   cpuStyle();
+  const rIdx = Math.max(0, RIVALS.indexOf(rival));
+  const rivalVo = "rival_" + (RIVAL_VO_IDS[rIdx] || "sally");
+  prefetchVoice("go_" + ch.id);
+  prefetchVoice(rivalVo);
+  prefetchVoice("judges_ask_" + ch.id);
+
   setHype(15);
   showScreen("screen-runway");
   $("venueName").textContent = v.name.toUpperCase();
@@ -1276,14 +1292,14 @@ async function startRunwayShow() {
   startStarPoppers();
 
   $("walkerName").textContent = starName;
-  say("Welcome to " + v.name + "! Here comes " + starName + "!");
+  playVoiceSeq(["venue_welcome_" + v.id, "here_comes_" + ch.id]);
   await runway3d.walkPerformer(zoey, true, () => {
-    if (!runwayAbort) say("Go " + starName + ", go! Strike a pose!");
+    if (!runwayAbort) playVoice("go_" + ch.id);
   });
   if (runwayAbort) return;
 
   $("walkerName").textContent = rival.name;
-  say("Next on the runway: " + rival.name + "!");
+  playVoice(rivalVo);
   await runway3d.walkPerformer(cpu, false, () => {});
   if (runwayAbort) return;
 
@@ -1317,20 +1333,24 @@ function makeScores(zb, cb) {
 
 function buildCompliments(themeLines) {
   const pool = [];
-  if (zoey.lips) pool.push("That " + zoey.lips[1] + " " + (zoey.lipFinish === "gloss" ? "lip gloss" : "lipstick") + " looks SO good!");
-  if (zoey.shadow) pool.push("The " + zoey.shadow[1] + " eyeshadow is stunning!");
-  if (zoey.blush) pool.push("Gorgeous " + zoey.blush[1] + " blush!");
-  if (zoey.highlighter) pool.push("That dewy glow is pure magic!");
-  if (zoey.linerStyle && zoey.linerStyle !== "none") pool.push("That eyeliner is runway perfection!");
-  if (zoey.nails) pool.push(zoey.nails[1] + " nails! Every detail counts!");
-  if (zoey.dress) pool.push("That " + zoey.dress[1] + " " + FITN[zoey.style] + " is a showstopper!");
-  if (zoey.pat) pool.push("I adore the " + zoey.pat[1] + " fabric!");
-  (zoey.accs || []).forEach(a => pool.push("The " + ACCN[a] + "! Adorable!"));
+  if (zoey.lips) pool.push({ text: "That " + zoey.lips[1] + " " + (zoey.lipFinish === "gloss" ? "lip gloss" : "lipstick") + " looks SO good!", cat: "makeup" });
+  if (zoey.shadow) pool.push({ text: "The " + zoey.shadow[1] + " eyeshadow is stunning!", cat: "makeup" });
+  if (zoey.blush) pool.push({ text: "Gorgeous " + zoey.blush[1] + " blush!", cat: "makeup" });
+  if (zoey.highlighter) pool.push({ text: "That dewy glow is pure magic!", cat: "makeup" });
+  if (zoey.linerStyle && zoey.linerStyle !== "none") pool.push({ text: "That eyeliner is runway perfection!", cat: "makeup" });
+  if (zoey.nails) pool.push({ text: zoey.nails[1] + " nails! Every detail counts!", cat: "makeup" });
+  if (zoey.dress) pool.push({ text: "That " + zoey.dress[1] + " " + FITN[zoey.style] + " is a showstopper!", cat: "outfit" });
+  if (zoey.pat) pool.push({ text: "I adore the " + zoey.pat[1] + " fabric!", cat: "outfit" });
+  if (zoey.shoe) pool.push({ text: "Those " + (zoey.shoec ? zoey.shoec[1] + " " : "") + SHOEN[zoey.shoe] + " rock the catwalk!", cat: "shoes" });
+  if (zoey.hair) pool.push({ text: "That bouncy hairstyle looks fabulous!", cat: "hair" });
+  (zoey.accs || []).forEach(a => pool.push({ text: "The " + ACCN[a] + "! Adorable!", cat: "acc" }));
   pool.sort(() => Math.random() - 0.5);
 
-  const out = themeLines.slice(0, 2);
+  const out = themeLines.slice(0, 2).map(t => ({ text: t, cat: "theme" }));
   while (out.length < 3 && pool.length) out.push(pool.pop());
-  while (out.length < 3) out.push(rand(["What a superstar smile!", "The confidence! Wow!", "Pure fashion magic!"]));
+  while (out.length < 3) {
+    out.push({ text: rand(["What a superstar smile!", "The confidence! Wow!", "Pure fashion magic!"]), cat: "gen" });
+  }
   return out;
 }
 
@@ -1343,6 +1363,7 @@ function cheerJudge(idx) {
 }
 
 async function showResults() {
+  const myRun = ++resultsRunId;
   showScreen("screen-results");
   ["zc0", "zc1", "zc2", "cc0", "cc1", "cc2"].forEach(id => {
     $(id).classList.remove("flip");
@@ -1355,12 +1376,12 @@ async function showResults() {
 
   compositeDoll($("lblZ"), zoey, 0, { includePet: false });
   compositeDoll($("lblC"), cpu, 0, { includePet: false });
-  const starName = curChar().name;
+  const ch = curChar();
+  const starName = ch.name;
   $("lblZName").textContent = starName;
   $("lblCName").textContent = rival.name;
   $("bubble").textContent = "The judges are ready...";
-  say("Judges, what do we think of " + starName + "?");
-  await wait(1600);
+  playVoice("judges_ask_" + ch.id);
 
   const themeLines = themeMatches(zoey);
   const hypeBonus = Math.floor(runwayHype / 34);
@@ -1368,51 +1389,77 @@ async function showResults() {
   const cb = Math.min(2, themeMatches(cpu).length);
   const { z, c, zoeyWins } = makeScores(zb, cb);
   const nice = buildCompliments(themeLines);
+  const judgeIds = ["coco", "pearl", "rocky"];
+  nice.forEach((item, idx) => prefetchVoice(judgeIds[idx] + "_" + item.cat));
+
+  await waitVoice(1650, 6500);
+  if (myRun !== resultsRunId) return;
 
   for (let i = 0; i < 3; i++) {
     cheerJudge(i);
-    $("bubble").textContent = nice[i];
-    say(nice[i]);
+    $("bubble").textContent = nice[i].text;
+    playVoice(judgeIds[i] + "_" + nice[i].cat);
     $("zc" + i).textContent = z[i];
     $("zc" + i).classList.add("flip");
     ding(900 + i * 150, 0.35);
     haptic("light");
-    await wait(1900);
+    await waitVoice(1950, 6500);
+    if (myRun !== resultsRunId) return;
   }
 
   let ztotal = z[0] + z[1] + z[2];
   $("ztot").textContent = ztotal;
   $("ztot").classList.add("show");
   if (zb > 0) {
-    await wait(700);
+    await wait(450);
+    if (myRun !== resultsRunId) return;
     const bline = hypeBonus > 0
       ? "Superstar Bonus! +" + zb + " points for style & crowd hype!"
       : "Theme bonus! +" + zb + " points for nailing " + theme.name + "!";
     $("bubble").textContent = bline;
-    say(bline);
+    playVoice(hypeBonus > 0 ? "bonus_hype" : "bonus_theme");
     fanfare();
     ztotal += zb;
     $("ztot").textContent = ztotal + " ★";
     cheerJudge(0); cheerJudge(1); cheerJudge(2);
+    applause(1.1);
+    await waitVoice(1600, 6500);
+  } else {
+    applause(1.1);
+    await wait(1000);
   }
+  if (myRun !== resultsRunId) return;
   lastScore = ztotal;
-  applause(1.1);
-  await wait(1200);
 
-  const cline = cpu.silly
-    ? rand(["Hmm... interesting choice!", "Bold! Very bold!", "Needs a tiny bit more practice!"])
-    : "Nice walk, " + rival.name + "!";
+  let cline, cvo, cjudge;
+  if (cpu.silly) {
+    const pick = ri(0, 2);
+    cline = [
+      "Hmm... well, that is certainly an interesting choice!",
+      "Whoa, bold! Very, very bold!",
+      "Oh dear, maybe just a tiny bit more practice, sweetheart!"
+    ][pick];
+    cvo = "cpu_silly_" + pick;
+    cjudge = [0, 2, 1][pick];
+  } else {
+    cline = "That was a lovely walk, " + rival.name + "!";
+    cvo = "cpu_nice";
+    cjudge = 1;
+  }
+  cheerJudge(cjudge);
   $("bubble").textContent = cline;
-  say(cline);
+  playVoice(cvo);
   for (let i = 0; i < 3; i++) {
     $("cc" + i).textContent = c[i];
     $("cc" + i).classList.add("flip");
     ding(520 + i * 90, 0.25);
-    await wait(600);
+    await wait(550);
+    if (myRun !== resultsRunId) return;
   }
   $("ctot").textContent = c[0] + c[1] + c[2] + cb;
   $("ctot").classList.add("show");
-  await wait(1100);
+  await waitVoice(850, 6500);
+  if (myRun !== resultsRunId) return;
 
   if (zoeyWins) {
     $("banner").textContent = starName.toUpperCase() + " WINS!";
@@ -1434,16 +1481,17 @@ async function showResults() {
     }
     saveState();
 
-    if (S.legend && !advanced && S.trophies.length === VENUES.length) say(starName + " wins! You are a fashion legend!");
-    else if (advanced) say(starName + " wins! Next stop: " + curVenue().name + "!");
-    else say(starName + " wins! What a superstar!");
+    if (S.legend && !advanced && S.trophies.length === VENUES.length) playVoice("legend_" + ch.id);
+    else if (advanced) playVoice("next_venue_" + curVenue().id);
+    else playVoice("win_" + ch.id);
 
     await wait(1200);
+    if (myRun !== resultsRunId) return;
     showMagazineCover(advanced);
   } else {
     $("banner").textContent = "Sooo close!";
     $("banner").classList.add("show");
-    say("Ooh, so close! One more walk, " + starName + "!");
+    playVoice("close_" + ch.id);
     $("againBtn").style.visibility = "visible";
   }
 }
@@ -1488,11 +1536,12 @@ $("muteBtn").onclick = () => {
 $("startBtn").onclick = () => {
   unlockAudio();
   ding(880);
-  say("Welcome to Zoey's Runway!");
-  startRound();
+  startRound(true);
 };
 
 $("themeGo").onclick = () => {
+  unlockAudio();
+  stopVoice();
   ding(1000);
   showScreen("screen-studio");
   setZoom("face");
@@ -1502,6 +1551,7 @@ $("themeGo").onclick = () => {
 };
 
 $("runwayBtn").onclick = () => {
+  unlockAudio();
   ding(1050);
   startRunwayShow();
 };
@@ -1695,6 +1745,8 @@ function setupTestPanel() {
       drawer.classList.remove("on");
       $("cover").classList.remove("on");
       runwayAbort = true;
+      resultsRunId++;
+      stopVoice();
       runway3d.stopLoop();
       stopRunwayMusic();
 
@@ -1768,9 +1820,11 @@ function setupTestPanel() {
 setupTestPanel();
 
 $("againBtn").onclick = () => {
+  unlockAudio();
+  resultsRunId++;
   ding(880);
   refreshHud();
-  startRound();
+  startRound(false);
 };
 
 // Tabs
@@ -1897,7 +1951,7 @@ $("clearAllBtn").onclick = () => {
   joltStudioPhysics(8, -6);
   renderTray();
   ding(440, 0.25);
-  say("All fresh and ready for a new look!");
+  playVoice("fresh_start");
   showShadeToast("Reset to starter look");
 };
 
@@ -1922,22 +1976,22 @@ $("resetBtn").onclick = () => {
 
 // ---------- 🎡 RAINBOW MYSTERY PRIZE WHEEL ----------
 const WHEEL_SLICES = [
-  { label: "+5 Stars ⭐",     color: "#ff5fa2", reward: () => { S.stars += 5; return "You won 5 Bonus Stars!"; } },
+  { label: "+5 Stars ⭐",     color: "#ff5fa2", reward: () => { S.stars += 5; return { msg: "You won 5 Bonus Stars!", vo: "wheel_5" }; } },
   { label: "Free Unlock 🔓",  color: "#ffd60a", reward: () => {
       const stillLocked = Object.keys(LOCKED).filter(k => !S.unlocked.includes(k));
       if (stillLocked.length) {
         const pick = rand(stillLocked);
         S.unlocked.push(pick);
-        return "FREE UNLOCK: " + pick.split(":")[1] + "!";
+        return { msg: "FREE UNLOCK: " + pick.split(":")[1] + "!", vo: "wheel_unlock" };
       }
       S.stars += 8;
-      return "All unlocked! +8 Bonus Stars!";
+      return { msg: "All unlocked! +8 Bonus Stars!", vo: "wheel_all_un" };
     }
   },
-  { label: "+10 Mega 🌟",     color: "#4cc9f0", reward: () => { S.stars += 10; return "MEGA PRIZE! +10 Stars!"; } },
-  { label: "Party Rain 🎉",   color: "#9b5de5", reward: () => { S.stars += 4; confettiBurst(); return "Confetti Party + 4 Stars!"; } },
-  { label: "+6 Stars ✨",     color: "#57cc99", reward: () => { S.stars += 6; return "Sparkle Win! +6 Stars!"; } },
-  { label: "Pet Treat 🦴",    color: "#ff9505", reward: () => { S.stars += 5; petChirp(); return "Happy Pet Treat + 5 Stars!"; } }
+  { label: "+10 Mega 🌟",     color: "#4cc9f0", reward: () => { S.stars += 10; return { msg: "MEGA PRIZE! +10 Stars!", vo: "wheel_10" }; } },
+  { label: "Party Rain 🎉",   color: "#9b5de5", reward: () => { S.stars += 4; confettiBurst(); return { msg: "Confetti Party + 4 Stars!", vo: "wheel_party" }; } },
+  { label: "+6 Stars ✨",     color: "#57cc99", reward: () => { S.stars += 6; return { msg: "Sparkle Win! +6 Stars!", vo: "wheel_6" }; } },
+  { label: "Pet Treat 🦴",    color: "#ff9505", reward: () => { S.stars += 5; petChirp(); return { msg: "Happy Pet Treat + 5 Stars!", vo: "wheel_pet" }; } }
 ];
 
 let wheelAngle = 0;
@@ -2043,14 +2097,14 @@ $("spinWheelBtn").onclick = () => {
     } else {
       wheelSpinning = false;
       const prize = WHEEL_SLICES[idx];
-      const msg = prize.reward();
+      const res = prize.reward();
       saveState();
       refreshHud();
       if ($("screen-studio").classList.contains("on")) renderTray();
-      $("wheelResult").textContent = "🎉 " + msg;
+      $("wheelResult").textContent = "🎉 " + res.msg;
       fanfare();
       confettiBurst();
-      say(msg);
+      playVoice(res.vo);
       $("spinWheelBtn").disabled = false;
     }
   };
@@ -2079,12 +2133,13 @@ function openPhotoBooth() {
 $("boothOpenBtn").onclick = () => { unlockAudio(); openPhotoBooth(); };
 $("closeBoothBtn").onclick = () => $("boothModal").classList.remove("on");
 $("snapBoothBtn").onclick = () => {
+  unlockAudio();
   const fl = $("cameraFlashOverlay");
   fl.classList.add("flash");
   setTimeout(() => fl.classList.remove("flash"), 80);
   downloadPhotoBoothPNG(zoey, activeBoothFrame, curChar().name);
   confettiBurst();
-  say("Cheese! Superstar photo saved!");
+  playVoice("photo_saved");
 };
 
 // ---------- DIRECT INTERACTIVE TAPS, WASM FINGER-PAINT & SWIPE HAIR/GOWN PHYSICS! ----------
