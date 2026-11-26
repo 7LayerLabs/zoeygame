@@ -6,6 +6,7 @@
 import * as THREE from "../vendor/three.module.js";
 import { DOLL_W, DOLL_H, compositeDoll } from "./dollEngine.js";
 import { drawPet } from "./pets.js";
+import { stepWasmPhysics, triggerPhysicsJolt } from "./wasmBridge.js";
 import { applause, cameraShutter, sparkleChime, startRunwayMusic, stopRunwayMusic } from "./audio.js";
 
 // Exact measured pixel Y of shoe soles on 832x1248 canvas (body.png y1=1082, shoes y1=1084..1097)
@@ -593,11 +594,12 @@ export class Runway3D {
     cameraShutter();
   }
 
-  setPerformerLook(look) {
+  setPerformerLook(look, isPlayer = true) {
     this.currentLook = look;
+    this.isZoeyPerformer = isPlayer;
     this.isLongGown = !!(look && (look.style === "gown" || look.style === "mermaid"));
     // Composite model without pet into sourceCanvas so pet can hop independently at 60fps!
-    compositeDoll(this.sourceCanvas, look, 0, { includePet: false });
+    compositeDoll(this.sourceCanvas, look, 0, { includePet: false, includeFingerPaint: isPlayer });
     this.renderWalkFrame(0, 0);
   }
 
@@ -751,8 +753,18 @@ export class Runway3D {
       const ease = cycleP < 0.5 ? 2 * cycleP * cycleP : 1 - Math.pow(-2 * cycleP + 2, 2) / 2;
       const z = this.phase === "loop" ? (-9.5 + cycleP * 14.0) : (-11.2 + ease * 15.2);
 
-      // Advance articulated leg walk cycle!
+      // Advance articulated leg walk cycle + Rust WASM bouncy hair/gown/wing spring physics!
       this.walkCycle += dt * 7.8;
+      const impX = -Math.cos(this.walkCycle) * 1.65;
+      const impY = Math.sin(this.walkCycle * 2.0) * 1.45;
+      stepWasmPhysics(dt, impX, impY, 0.75, t);
+      if (this.currentLook) {
+        compositeDoll(this.sourceCanvas, this.currentLook, 0, {
+          includePet: false,
+          usePhysics: true,
+          includeFingerPaint: this.isZoeyPerformer
+        });
+      }
       this.renderWalkFrame(this.walkCycle, 1.0);
 
       // Detect exact foot-plant moment to trigger catwalk floor sparkle ring right under shoe!
@@ -770,7 +782,16 @@ export class Runway3D {
       this.applyCamera(z, [Math.sin(t * 0.7) * 1.4, 2.55, 11.4 - ease * 1.1], [0, 2.1, Math.max(-2, z - 0.8)]);
       this.keyLight.target.position.set(0, 2.0, z);
     } else if (this.phase === "pose") {
-      // Smoothly settle legs to confident standing pose while spinning 360°!
+      // Smoothly settle legs to confident standing pose while spinning 360° with centrifugal hair/gown flare!
+      const spinWhip = p < 0.55 ? Math.sin((p / 0.55) * Math.PI * 2.0) * 3.2 : 0.0;
+      stepWasmPhysics(dt, spinWhip, -Math.abs(spinWhip) * 0.35, 0.5, t);
+      if (this.currentLook) {
+        compositeDoll(this.sourceCanvas, this.currentLook, 0, {
+          includePet: false,
+          usePhysics: true,
+          includeFingerPaint: this.isZoeyPerformer
+        });
+      }
       this.renderWalkFrame(0, 0);
       if (this.leftShadow && this.rightShadow) {
         this.leftShadow.position.set(-0.42, 0.015, 0);
@@ -801,6 +822,14 @@ export class Runway3D {
       const ease = p * p * (3 - 2 * p);
       const z = 4.0 - ease * 15.2;
       this.walkCycle += dt * 7.8;
+      stepWasmPhysics(dt, Math.cos(this.walkCycle) * 1.5, Math.sin(this.walkCycle * 2.0) * 1.35, 0.65, t);
+      if (this.currentLook) {
+        compositeDoll(this.sourceCanvas, this.currentLook, 0, {
+          includePet: false,
+          usePhysics: true,
+          includeFingerPaint: this.isZoeyPerformer
+        });
+      }
       this.renderWalkFrame(this.walkCycle, 1.0);
       this.performerGroup.position.set(0, 0, z);
       this.performerGroup.rotation.set(0, 0, 0);
@@ -819,6 +848,7 @@ export class Runway3D {
   }
 
   triggerPreviewTwirl() {
+    triggerPhysicsJolt(14.0, -4.5, 65);
     this.phase = "pose";
     this.phaseStart = performance.now();
     this.phaseDur = 2100;
@@ -832,7 +862,7 @@ export class Runway3D {
   }
 
   async walkPerformer(look, isZoey, onPose) {
-    this.setPerformerLook(look);
+    this.setPerformerLook(look, isZoey);
     this.performerGroup.visible = true;
     this.startLoop();
     startRunwayMusic();

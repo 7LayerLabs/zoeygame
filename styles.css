@@ -1512,8 +1512,25 @@ html, body {
 }
 #cameraFlashOverlay.flash { opacity: 0.92; transition: none; }
 
-/* Studio cursor cue when Sticker Stamp Mode is active */
-#studioCanvas.stampCursor { cursor: crosshair; }
+/* Studio cursor cue when Sticker Stamp or Finger-Paint Brush Mode is active */
+#studioCanvas { touch-action: none; cursor: grab; }
+#studioCanvas:active { cursor: grabbing; }
+#studioCanvas.stampCursor, #studioCanvas.paintCursor { cursor: crosshair; }
+
+.paintBanner {
+  background: linear-gradient(90deg, #ffedf6, #f3e8ff, #e0f7ff);
+  border: 2px dashed var(--pink);
+  border-radius: 16px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--deep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 /* ---------- CONFETTI ---------- */
 #confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 85; }

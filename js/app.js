@@ -7,6 +7,12 @@ import {
 import { compositeDoll, preloadDollAssets, isDollReady } from "./dollEngine.js";
 import { drawPet } from "./pets.js";
 import {
+  PAINT_ZONES, BRUSH_MODES,
+  paintMakeupStroke, clearFingerPaint, hasFingerPaint,
+  serializeFingerPaint, restoreFingerPaint,
+  triggerPhysicsJolt, applySwipePhysics, stepWasmPhysics, isPhysicsSimulating
+} from "./wasmBridge.js";
+import {
   unlockAudio, ding, sparkleChime, fanfare, applause, say,
   setMuted, isMuted, haptic, stopRunwayMusic,
   DJ_TRACKS, setTrack, getTrack, popNote, petChirp, wheelTick
@@ -67,6 +73,13 @@ let lastScore = 29;
 let runwayHype = 15;
 let poppedStarsCount = 0;
 let activeStamp = null; // null | "💖" | "⭐" | "🦋" | "🌸" | "💎" | "🌈"
+// Rust WASM Finger-Paint Brush State
+let fingerPaintOn = false;
+let brushZone = "eyes";        // "eyes" | "lips" | "cheeks" | "face"
+let brushTool = "airbrush";    // "airbrush" | "glitter" | "rainbow" | "eraser"
+let brushSize = 28;            // 16 | 28 | 44
+let brushColor = ["#ff4d94", "pink"];
+let studioPhysRaf = null;
 let activeBoothFrame = "hearts";
 let starSpawnTimer = null;
 let undoStack = [];
@@ -79,25 +92,29 @@ const runway3d = new Runway3D($("screen-runway"));
 
 function saveState() {
   S.looks = S.looks || {};
-  S.looks[curChar().id] = clone(zoey);
+  const copy = clone(zoey);
+  copy.fingerPaintData = serializeFingerPaint();
+  S.looks[curChar().id] = copy;
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (_) {}
 }
 
-function selectCharacter(charId, announce = true) {
+async function selectCharacter(charId, announce = true) {
   saveState();
   S.charId = charId;
   const fresh = loadCharLook(charId);
   Object.keys(zoey).forEach(k => delete zoey[k]);
   Object.assign(zoey, fresh);
+  await restoreFingerPaint(zoey.fingerPaintData || null);
   undoStack = [];
   saveState();
   refreshZoey(false);
+  joltStudioPhysics(7, -6);
   renderTitleChars();
   renderTestChars();
   if ($("screen-studio").classList.contains("on")) renderTray();
   if ($("screen-runway").classList.contains("on")) {
     $("walkerName").textContent = curChar().name + (runwayAbort ? " (Walk Loop)" : "");
-    runway3d.setPerformerLook(zoey);
+    runway3d.setPerformerLook(zoey, true);
   }
   if (announce) {
     sparkleChime();
@@ -111,8 +128,37 @@ function curVenue() {
 }
 
 function pushUndo() {
-  undoStack.push(clone(zoey));
-  if (undoStack.length > 25) undoStack.shift();
+  const snap = clone(zoey);
+  snap._paint = serializeFingerPaint();
+  undoStack.push(snap);
+  if (undoStack.length > 20) undoStack.shift();
+}
+
+function startStudioPhysicsLoop() {
+  if (studioPhysRaf) return;
+  let lastT = performance.now();
+  const step = now => {
+    const dt = Math.min(0.033, (now - lastT) * 0.001);
+    lastT = now;
+    const keepGoing = stepWasmPhysics(dt, 0, 0, 0, now * 0.001);
+    if ($("screen-studio").classList.contains("on") && isDollReady()) {
+      compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount, { usePhysics: true });
+    }
+    if (keepGoing && $("screen-studio").classList.contains("on")) {
+      studioPhysRaf = requestAnimationFrame(step);
+    } else {
+      studioPhysRaf = null;
+      if ($("screen-studio").classList.contains("on") && isDollReady()) {
+        compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount, { usePhysics: false });
+      }
+    }
+  };
+  studioPhysRaf = requestAnimationFrame(step);
+}
+
+function joltStudioPhysics(ix = 0, iy = -6.5) {
+  triggerPhysicsJolt(ix || ((Math.random() - 0.5) * 9.0), iy, 50);
+  startStudioPhysicsLoop();
 }
 
 // ---------- Live Doll Rendering + Realistic Blink Loop ----------
@@ -129,7 +175,10 @@ function getDisplayLook() {
 
 function refreshZoey(save = true) {
   if (!isDollReady()) return;
-  compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount);
+  compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount, {
+    usePhysics: isPhysicsSimulating(),
+    includeFingerPaint: !peekingBare
+  });
   if (save) saveState();
 }
 
@@ -247,6 +296,7 @@ function tryUnlock(el, key, id, displayName) {
 // ---------- Studio Tabs & Sub-Pills (6-Year-Old Friendly!) ----------
 const SUB_CONFIG = {
   makeup: [
+    { id: "paint",  label: "🖌️ Paint!" },
     { id: "lips",   label: "💋 Lips" },
     { id: "eyes",   label: "👁️ Eyes" },
     { id: "cheeks", label: "🌸 Blush" },
@@ -358,9 +408,18 @@ function renderSubPills() {
     b.onclick = () => {
       currentSub = s.id;
       ding(720, 0.16);
+      if (s.id === "paint") {
+        fingerPaintOn = true;
+        activeStamp = null;
+        $("studioCanvas").classList.add("paintCursor");
+        setZoom("face");
+      } else if (!isWideStudio()) {
+        fingerPaintOn = false;
+        $("studioCanvas").classList.remove("paintCursor");
+      }
       if (s.id === "shoes" || s.id === "fit" || s.id === "dcol" || s.id === "pat" || s.id === "flair" || s.id === "pets") setZoom("full");
       else if (s.id === "hstyle" || s.id === "hcolor" || s.id === "hstreak" || s.id === "head") setZoom("head");
-      else if (s.id === "lips" || s.id === "eyes" || s.id === "cheeks" || s.id === "jewel" || s.id === "stars") setZoom("face");
+      else if (s.id === "paint" || s.id === "lips" || s.id === "eyes" || s.id === "cheeks" || s.id === "jewel" || s.id === "stars") setZoom("face");
       renderSubPills();
       renderTray();
     };
@@ -399,7 +458,111 @@ function renderTray() {
 function renderSubSection(tray, tab, subId) {
   // ===== MAKEUP =====
   if (tab === "makeup") {
-    if (subId === "lips") {
+    if (subId === "paint") {
+      // Rust WASM "Never-Outside-the-Lines" Finger-Paint Brush!
+      const banner = document.createElement("div");
+      banner.className = "paintBanner";
+      const tgl = document.createElement("button");
+      tgl.className = "miniPill" + (fingerPaintOn ? " on" : "");
+      tgl.textContent = fingerPaintOn ? "🖌️ Finger Paint: ON (Drag on Face!)" : "🖌️ Turn On Finger-Paint Brush";
+      tgl.onclick = () => {
+        fingerPaintOn = !fingerPaintOn;
+        if (fingerPaintOn) { activeStamp = null; setZoom("face"); }
+        $("studioCanvas").classList.toggle("paintCursor", fingerPaintOn);
+        $("studioCanvas").classList.remove("stampCursor");
+        sparkleChime();
+        showShadeToast(fingerPaintOn ? "🖌️ Drag your finger on " + curChar().name + "'s face!" : "Swipe mode: ruffle hair & dress!");
+        renderTray();
+      };
+      banner.appendChild(tgl);
+
+      if (hasFingerPaint()) {
+        const wipe = document.createElement("button");
+        wipe.className = "miniPill";
+        wipe.textContent = "🗑 Wipe Paint";
+        wipe.onclick = () => {
+          pushUndo();
+          clearFingerPaint();
+          refreshZoey();
+          ding(440, 0.18);
+          renderTray();
+        };
+        banner.appendChild(wipe);
+      }
+      tray.appendChild(banner);
+
+      // 1. Stay-Inside-the-Lines Zone Selector
+      const zStrip = document.createElement("div");
+      zStrip.className = "controlStrip";
+      zStrip.innerHTML = `<span class="stripLabel">Stay Inside</span>`;
+      for (const [zid, zlbl] of [
+        ["eyes", "👁️ Eyeshadow"],
+        ["lips", "💋 Lipstick"],
+        ["cheeks", "🌸 Cheeks"],
+        ["face", "🦋 Face Paint"]
+      ]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + (brushZone === zid ? " on" : "");
+        p.textContent = zlbl;
+        p.onclick = () => {
+          brushZone = zid;
+          fingerPaintOn = true;
+          activeStamp = null;
+          setZoom("face");
+          $("studioCanvas").classList.add("paintCursor");
+          ding(860, 0.15);
+          showShadeToast("Stay inside " + zlbl + "!");
+          renderTray();
+        };
+        zStrip.appendChild(p);
+      }
+      tray.appendChild(zStrip);
+
+      // 2. Brush Magic Tool & Size Selector
+      const tStrip = document.createElement("div");
+      tStrip.className = "controlStrip";
+      tStrip.innerHTML = `<span class="stripLabel">Brush</span>`;
+      for (const [tid, tlbl] of [
+        ["airbrush", "🖌️ Soft"],
+        ["glitter", "✨ Glitter"],
+        ["rainbow", "🌈 Rainbow"],
+        ["eraser", "🧽 Eraser"]
+      ]) {
+        const p = document.createElement("button");
+        p.className = "miniPill" + (brushTool === tid ? " on" : "");
+        p.textContent = tlbl;
+        p.onclick = () => {
+          brushTool = tid;
+          fingerPaintOn = true;
+          activeStamp = null;
+          setZoom("face");
+          $("studioCanvas").classList.add("paintCursor");
+          sparkleChime();
+          renderTray();
+        };
+        tStrip.appendChild(p);
+      }
+      for (const [sz, slbl] of [[16, "S"], [28, "M"], [44, "L"]]) {
+        const sp = document.createElement("button");
+        sp.className = "miniPill" + (brushSize === sz ? " on" : "");
+        sp.textContent = slbl;
+        sp.onclick = () => { brushSize = sz; fingerPaintOn = true; ding(740, 0.12); renderTray(); };
+        tStrip.appendChild(sp);
+      }
+      tray.appendChild(tStrip);
+
+      // 3. Paint Color Swatches
+      tray.appendChild(makeColorSwatches(COLORS.shadow, brushColor, val => {
+        brushColor = val || ["#ff4d94", "pink"];
+        if (brushTool === "eraser") brushTool = String(brushColor[0]).startsWith("url") ? "rainbow" : "airbrush";
+        fingerPaintOn = true;
+        activeStamp = null;
+        setZoom("face");
+        $("studioCanvas").classList.add("paintCursor");
+      }, { zone: brushZone === "lips" ? "lips" : (brushZone === "cheeks" ? "cheeks" : "eyes") }));
+    }
+
+    else if (subId === "lips") {
       // Finish & Intensity bar
       const strip = document.createElement("div");
       strip.className = "controlStrip";
@@ -610,6 +773,7 @@ function renderSubSection(tray, tab, subId) {
         }
         b.onclick = () => {
           pushUndo(); zoey.hair = id; setZoom("head"); refreshZoey();
+          joltStudioPhysics(10, -7);
           sparkleChime(); spawnSparkles("hair", zoey.hairc && zoey.hairc[0]); showShadeToast(lbl); renderTray();
         };
         grid.appendChild(b);
@@ -673,6 +837,7 @@ function renderSubSection(tray, tab, subId) {
         b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
         b.onclick = () => {
           pushUndo(); zoey.style = id; refreshZoey();
+          joltStudioPhysics(9, -6);
           sparkleChime(); spawnSparkles("outfit", zoey.dress && zoey.dress[0]); showShadeToast(lbl); renderTray();
         };
         grid.appendChild(b);
@@ -1648,10 +1813,14 @@ window.addEventListener("resize", () => {
   }
 });
 
-// Undo
-$("undoBtn").onclick = () => {
+// Undo (restores both wardrobe state AND Rust WASM finger-paint layer!)
+$("undoBtn").onclick = async () => {
   if (!undoStack.length) { ding(320, 0.15); showShadeToast("Nothing to undo"); return; }
-  Object.assign(zoey, undoStack.pop());
+  const prev = undoStack.pop();
+  const prevPaint = prev._paint || null;
+  delete prev._paint;
+  Object.assign(zoey, prev);
+  await restoreFingerPaint(prevPaint);
   refreshZoey();
   renderTray();
   ding(560, 0.2);
@@ -1721,8 +1890,11 @@ $("clearAllBtn").onclick = () => {
   btn.classList.remove("armed");
   btn.textContent = "🗑 Clear";
   pushUndo();
+  clearFingerPaint();
   Object.assign(zoey, clone(DEF_LOOK), clone(curChar().starter));
+  zoey.customStamps = [];
   refreshZoey();
+  joltStudioPhysics(8, -6);
   renderTray();
   ding(440, 0.25);
   say("All fresh and ready for a new look!");
@@ -1915,13 +2087,49 @@ $("snapBoothBtn").onclick = () => {
   say("Cheese! Superstar photo saved!");
 };
 
-// ---------- DIRECT INTERACTIVE TAPS ON STUDIO DOLL & PET! ----------
-$("studioCanvas").addEventListener("pointerdown", e => {
+// ---------- DIRECT INTERACTIVE TAPS, WASM FINGER-PAINT & SWIPE HAIR/GOWN PHYSICS! ----------
+let activePointerId = null;
+let lastPt = null;
+let dragMoved = false;
+let paintChimeTick = 0;
+
+function canvasCoords(e) {
   const canvas = $("studioCanvas");
   const rect = canvas.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  const cx = ((e.clientX - rect.left) / rect.width) * 832;
-  const cy = ((e.clientY - rect.top) / rect.height) * 1248;
+  if (!rect.width || !rect.height) return null;
+  return {
+    x: ((e.clientX - rect.left) / rect.width) * 832,
+    y: ((e.clientY - rect.top) / rect.height) * 1248
+  };
+}
+
+function doFingerPaintSegment(x0, y0, x1, y1) {
+  const zoneMap = {
+    lips: PAINT_ZONES.lips,
+    eyes: PAINT_ZONES.eyes,
+    cheeks: PAINT_ZONES.cheeks,
+    face: PAINT_ZONES.face
+  };
+  const mode = brushTool === "eraser"
+    ? BRUSH_MODES.eraser
+    : (brushTool === "glitter" ? BRUSH_MODES.glitter : BRUSH_MODES.airbrush);
+  const isRainbow = brushTool === "rainbow" || (brushColor && String(brushColor[0]).startsWith("url"));
+
+  paintMakeupStroke(x0, y0, x1, y1, {
+    hex: (brushColor && brushColor[0]) || "#ff4d94",
+    radius: brushSize,
+    strength: 0.9,
+    zone: zoneMap[brushZone] || PAINT_ZONES.eyes,
+    mode,
+    rainbow: isRainbow
+  });
+  refreshZoey(false);
+}
+
+$("studioCanvas").addEventListener("pointerdown", e => {
+  const pt = canvasCoords(e);
+  if (!pt) return;
+  const { x: cx, y: cy } = pt;
 
   // 1. Sticker Stamp Mode: stamp directly where she tapped!
   if (activeStamp) {
@@ -1936,34 +2144,98 @@ $("studioCanvas").addEventListener("pointerdown", e => {
     return;
   }
 
-  // 2. Tap Pet Sidekick (bottom-right area around x=650..790, y=920..1110) -> Happy Pet Hop & Chirp!
-  if (zoey.pet && zoey.pet !== "none" && cx > 635 && cy > 900) {
-    petChirp();
-    spawnSparkles("shoes", "#ff5fa2");
-    const petObj = PETS.find(p => p.id === zoey.pet);
-    showShadeToast((petObj ? petObj.emoji + " " + petObj.name : "Pet") + " loves you! 💖");
-    const start = performance.now();
-    const hopAnim = now => {
-      const p = Math.min(1, (now - start) / 420);
-      compositeDoll(canvas, getDisplayLook(), blinkAmount, { petHop: p * Math.PI * 2 });
-      if (p < 1) requestAnimationFrame(hopAnim);
-      else compositeDoll(canvas, getDisplayLook(), blinkAmount);
-    };
-    requestAnimationFrame(hopAnim);
+  // 2. Rust WASM "Never-Outside-the-Lines" Finger-Paint Brush!
+  if (fingerPaintOn) {
+    pushUndo();
+    if (brushTool !== "eraser") {
+      if (brushZone === "lips") zoey.lips = null;
+      else if (brushZone === "eyes") zoey.shadow = null;
+    }
+    activePointerId = e.pointerId;
+    try { $("studioCanvas").setPointerCapture(e.pointerId); } catch (_) {}
+    lastPt = { x: cx, y: cy };
+    dragMoved = false;
+    doFingerPaintSegment(cx, cy, cx + 0.1, cy + 0.1);
+    ding(980 + Math.random() * 260, 0.12);
     return;
   }
 
-  // 3. Tap Character's Face -> Playful Giggle Sparkle & Brief Wink!
-  if (cy < 580) {
-    sparkleChime();
-    spawnSparkles("face", "#ffd60a");
-    const prev = zoey.expression;
-    if (prev !== "wink") {
-      compositeDoll(canvas, Object.assign(clone(getDisplayLook()), { expression: "wink" }), 0);
-      setTimeout(() => compositeDoll(canvas, getDisplayLook(), blinkAmount), 420);
-    }
+  // 3. Start tracking swipe for Rust WASM Bouncy Hair / Gown / Wing Physics!
+  activePointerId = e.pointerId;
+  try { $("studioCanvas").setPointerCapture(e.pointerId); } catch (_) {}
+  lastPt = { x: cx, y: cy };
+  dragMoved = false;
+});
+
+$("studioCanvas").addEventListener("pointermove", e => {
+  if (activePointerId !== e.pointerId || !lastPt) return;
+  const pt = canvasCoords(e);
+  if (!pt) return;
+  const dx = pt.x - lastPt.x;
+  const dy = pt.y - lastPt.y;
+  if (Math.hypot(dx, dy) > 4) dragMoved = true;
+
+  if (fingerPaintOn) {
+    doFingerPaintSegment(lastPt.x, lastPt.y, pt.x, pt.y);
+    paintChimeTick++;
+    if (paintChimeTick % 9 === 0) ding(1040 + (paintChimeTick % 5) * 110, 0.08);
+    lastPt = pt;
+    return;
+  }
+
+  // Swipe across ponytail, gown, tutu, or wings -> physically swish & bounce via Rust WASM!
+  if (Math.hypot(dx, dy) > 1.5) {
+    applySwipePhysics(pt.x, pt.y, dx * 1.15, dy * 1.15, 160);
+    startStudioPhysicsLoop();
+    lastPt = pt;
   }
 });
+
+const finishStudioPointer = e => {
+  if (activePointerId !== e.pointerId) return;
+  const pt = canvasCoords(e) || lastPt;
+  activePointerId = null;
+
+  if (fingerPaintOn) {
+    saveState();
+    renderTray();
+    lastPt = null;
+    return;
+  }
+
+  // If it was a clean tap (not a swipe), trigger Pet Boop or Face Giggle Wink!
+  if (!dragMoved && pt) {
+    const canvas = $("studioCanvas");
+    const cx = pt.x, cy = pt.y;
+    if (zoey.pet && zoey.pet !== "none" && cx > 635 && cy > 900) {
+      petChirp();
+      spawnSparkles("shoes", "#ff5fa2");
+      const petObj = PETS.find(p => p.id === zoey.pet);
+      showShadeToast((petObj ? petObj.emoji + " " + petObj.name : "Pet") + " loves you! 💖");
+      const start = performance.now();
+      const hopAnim = now => {
+        const p = Math.min(1, (now - start) / 420);
+        compositeDoll(canvas, getDisplayLook(), blinkAmount, { petHop: p * Math.PI * 2 });
+        if (p < 1) requestAnimationFrame(hopAnim);
+        else refreshZoey(false);
+      };
+      requestAnimationFrame(hopAnim);
+    } else if (cy < 580) {
+      sparkleChime();
+      joltStudioPhysics(6, -5);
+      spawnSparkles("face", "#ffd60a");
+      const prev = zoey.expression;
+      if (prev !== "wink") {
+        compositeDoll(canvas, Object.assign(clone(getDisplayLook()), { expression: "wink" }), 0);
+        setTimeout(() => refreshZoey(false), 420);
+      }
+    }
+  }
+  lastPt = null;
+};
+
+$("studioCanvas").addEventListener("pointerup", finishStudioPointer);
+$("studioCanvas").addEventListener("pointercancel", finishStudioPointer);
 
 // Magazine Cover Exporters
 $("saveCoverBtn").onclick = () => {
@@ -1987,8 +2259,9 @@ refreshHud();
 $("loadBarWrap").style.display = "block";
   preloadDollAssets((loaded, total) => {
     $("loadBar").style.width = Math.round((loaded / total) * 100) + "%";
-  }).then(() => {
+  }).then(async () => {
     $("loadBarWrap").style.display = "none";
+    if (zoey.fingerPaintData) await restoreFingerPaint(zoey.fingerPaintData);
     renderTitleChars();
     refreshZoey(false);
   });

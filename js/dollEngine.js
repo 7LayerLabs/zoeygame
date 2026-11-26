@@ -4,6 +4,11 @@
 import { getPatternCanvas } from "./patterns.js";
 import { renderBackAccessories, renderFrontAccessories } from "./accessories.js";
 import { drawPet } from "./pets.js";
+import {
+  loadZoeyWasm, initWasmMasksFromBody,
+  hasFingerPaint, getFingerPaintCanvas,
+  renderDeformedLayer, MESH_KINDS
+} from "./wasmBridge.js";
 
 export const DOLL_W = 832;
 export const DOLL_H = 1248;
@@ -992,23 +997,28 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
   ctx.clearRect(0, 0, DOLL_W, DOLL_H);
 
   const accs = look.accs || [];
-  const draw = (file, o) => {
-    const layer = getCachedLayer(file, o);
-    if (layer) ctx.drawImage(layer, 0, 0, DOLL_W, DOLL_H);
+  const usePhys = !!opts.usePhysics;
+  const draw = (file, o, physKind = 0) => {
+    let layer = getCachedLayer(file, o);
+    if (!layer) return;
+    if (usePhys && physKind) {
+      layer = renderDeformedLayer(layer, physKind);
+    }
+    ctx.drawImage(layer, 0, 0, DOLL_W, DOLL_H);
   };
 
   // 1. Back wings (PNG fairy wings + vector rainbow butterfly wings)
-  if (accs.includes("wings")) draw("acc-wings");
+  if (accs.includes("wings")) draw("acc-wings", null, MESH_KINDS.wing);
   renderBackAccessories(ctx, look);
 
-  // 2. Hair back
+  // 2. Hair back (deformed by Rust WASM Verlet spring solver when moving!)
   const hair = look.hair || "long";
   draw("hair-" + hair + "-back", {
     tint: look.hairc && look.hairc[0],
     mode: "hair",
     streak: !!look.streak,
     streakc: look.streakc
-  });
+  }, MESH_KINDS.hair);
 
   // 3. Body + WebGL skin/blush/shadow/iris/brows/highlighter
   draw("body", {
@@ -1020,25 +1030,30 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
   // 4. Precision High-DPI Lips, Expressions, Eye Sparkles, Eyeliner, Lashes, Gems, Nails
   paintRealisticMakeup(ctx, look);
 
+  // 4.5 Rust WASM "Never-Outside-the-Lines" Finger-Paint Makeup Layer (vivid on top, eyeballs & dark linework preserved by WASM mask!)
+  if (opts.includeFingerPaint !== false && hasFingerPaint()) {
+    ctx.drawImage(getFingerPaintCanvas(), 0, 0, DOLL_W, DOLL_H);
+  }
+
   // 5. Realistic blink animation if active (skip right eye if winking)
   if (blinkAmount > 0.02) paintBlink(ctx, look, blinkAmount);
 
-  // 6. Hair front
+  // 6. Hair front (deformed by Rust WASM Verlet spring solver when moving!)
   draw("hair-" + hair + "-front", {
     tint: look.hairc && look.hairc[0],
     mode: "hair",
     streak: !!look.streak,
     streakc: look.streakc
-  });
+  }, MESH_KINDS.hair);
 
-  // 7. Outfit (with high-res seamless fabric pattern + optional shimmer)
+  // 7. Outfit (with high-res seamless fabric pattern + Rust WASM cloth physics!)
   if (look.style && look.dress) {
     draw("fit-" + look.style, {
       tint: look.dress[0],
       mode: "dress",
       pat: look.pat && look.pat[0],
       shimmer: !!look.dressShimmer
-    });
+    }, MESH_KINDS.dress);
   }
 
   // 8. Shoes
@@ -1096,7 +1111,8 @@ export function preloadDollAssets(onProgress) {
   });
 
   let loaded = 0;
-  return Promise.all(files.map(f => new Promise(res => {
+  const wasmPromise = loadZoeyWasm();
+  const imgPromise = Promise.all(files.map(f => new Promise(res => {
     const img = new Image();
     img.onload = () => {
       DOLL_IMAGES[f] = img;
@@ -1115,7 +1131,12 @@ export function preloadDollAssets(onProgress) {
       }
     };
     img.src = "doll_opt/" + f + ".png";
-  }))).then(() => {
+  })));
+
+  return Promise.all([imgPromise, wasmPromise]).then(() => {
+    if (DOLL_IMAGES["body"]) {
+      initWasmMasksFromBody(DOLL_IMAGES["body"]);
+    }
     DOLL_READY = true;
   });
 }
