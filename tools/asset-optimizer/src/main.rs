@@ -1,4 +1,4 @@
-//! Zoey's Runway — Fast Rust Asset Optimizer CLI
+//! Zoey’s Sparkle Studio — Fast Rust Asset Optimizer CLI
 //! Removes disconnected body-diff ghost speckles, defringes white halos,
 //! zeroes RGB of transparent pixels, applies soft 1px border anti-aliasing,
 //! and writes compressed layers + manifest.json (~88% smaller payload!).

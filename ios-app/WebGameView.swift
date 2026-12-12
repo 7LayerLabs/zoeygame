@@ -4,7 +4,7 @@ import AVFoundation
 import Photos
 import UIKit
 
-/// Native SwiftUI wrapper for Zoey's Runway v3:
+/// Native SwiftUI wrapper for Zoey’s Sparkle Studio v3:
 /// - Offline bundled web game (zero Safari chrome, no accidental swipe-back!)
 /// - Native CoreHaptics / UIImpactFeedbackGenerator on makeup & score taps
 /// - Native AVSpeechSynthesizer voice narration
@@ -28,6 +28,8 @@ struct WebGameView: UIViewRepresentable {
         config.mediaTypesRequiringUserActionForPlayback = []
 
         let webView = WKWebView(frame: .zero, configuration: config)
+        // The game handles the notch and home indicator with CSS safe areas.
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false
         webView.allowsBackForwardNavigationGestures = false

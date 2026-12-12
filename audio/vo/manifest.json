@@ -667,9 +667,9 @@
   "welcome_title": {
     "file": "audio/vo/welcome_title.mp3",
     "role": "host",
-    "text": "Welcome to Zoey's Runway!",
-    "bytes": 9741,
-    "duration": 1.52
+    "text": "Welcome to Zoey's Sparkle Studio!",
+    "bytes": 12189,
+    "duration": 1.94
   },
   "wheel_10": {
     "file": "audio/vo/wheel_10.mp3",

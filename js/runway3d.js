@@ -1,19 +1,27 @@
-// Zoey's Runway v3.1 — Grounded Three.js 3D Runway + Articulated Catwalk Walk Cycle
-// Feet stay planted on the catwalk floor (exact shoe-sole alignment at pixel y=1092),
-// alternating articulated left/right leg strides, hip sway, secondary head/hair bounce,
-// footstep sparkle rings on the catwalk, dual contact shadows, and interactive preview controls!
-
+// The stage, action buttons and walkers all use a single simulation clock.
 import * as THREE from "../vendor/three.module.js";
-import { DOLL_W, DOLL_H, compositeDoll } from "./dollEngine.js";
-import { drawPet } from "./pets.js";
-import { stepWasmPhysics, triggerPhysicsJolt } from "./wasmBridge.js";
-import { applause, cameraShutter, sparkleChime, startRunwayMusic, stopRunwayMusic } from "./audio.js?v=5";
+import { Performer } from "./performer.js?v=9";
+import { STEPS as WALK_STEPS } from "./motion.js";
+import { stamp } from "./prints.js?v=9";
+import {
+  applause,
+  cameraShutter,
+  sparkleChime,
+  petChirp,
+  startRunwayMusic,
+  stopRunwayMusic,
+  stepSeconds
+} from "./audio.js?v=9";
 
-// Exact measured pixel Y of shoe soles on 832x1248 canvas (body.png y1=1082, shoes y1=1084..1097)
-const FOOT_SOLE_Y = 1094;
-const LEG_SPLIT_Y = 890;   // knee/upper-thigh seam where legs emerge cleanly
-const NECK_Y = 588;        // neck pivot for secondary head stabilization
-const CENTER_X = 417;
+const smooth = THREE.MathUtils.smoothstep;
+const lerp = THREE.MathUtils.lerp;
+const TAU = 2 * Math.PI;
+const POSES = [
+  ["wave", "👋 Wave"],
+  ["heart", "🫶 Heart"],
+  ["star", "🙌 Yay!"]
+];
+const GESTURE_SECONDS = 1.34;
 
 export class Runway3D {
   constructor(container) {
@@ -33,38 +41,20 @@ export class Runway3D {
     this.emoteParticles = [];
     this.bokehPoints = null;
     this.discoBall = null;
-    this.emoteTimer = 0;
-    this.emoteKind = null;
-
-    // Two canvases: static composited source look + live 60fps articulated animated walk frame!
-    this.sourceCanvas = document.createElement("canvas");
-    this.sourceCanvas.width = DOLL_W;
-    this.sourceCanvas.height = DOLL_H;
-    this.animCanvas = document.createElement("canvas");
-    this.animCanvas.width = DOLL_W;
-    this.animCanvas.height = DOLL_H;
-    this.animCtx = this.animCanvas.getContext("2d");
-
-    this.currentLook = null;
-    this.isLongGown = false;
-
-    this.performerGroup = null;
-    this.performerMesh = null;
-    this.reflMesh = null;
-    this.performerTex = null;
-    this.leftShadow = null;
-    this.rightShadow = null;
-
-    // Animation & test-preview controls
-    this.phase = "idle"; // "enter" | "pose" | "exit" | "loop" | "idle"
-    this.phaseStart = 0;
-    this.phaseDur = 3600;
-    this.lastFrameTime = 0;
+    this.performer = null;
+    this.phase = "idle";
     this.simTime = 0;
-    this.walkCycle = 0;
-    this.lastStepSign = 1;
-    this.speedScale = 1.0;     // 0.5 for slow-mo testing
-    this.cameraMode = "auto";  // "auto" | "front" | "side" | "low"
+    this.beats = 0;
+    this.poseTime = 0;
+    this.turnTime = 0;
+    this.petTime = 0;
+    this.emoteTime = 0;
+    this.cheerTime = 0;
+    this.walkTime = 0;
+    this.complete = null;
+    this.reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.speedScale = 1.0; // 0.5 for slow-mo testing
+    this.cameraMode = "auto"; // "auto" | "front" | "side" | "low"
     this.onResize = this.onResize.bind(this);
   }
 
@@ -78,8 +68,30 @@ export class Runway3D {
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
-    this.renderer.domElement.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;";
+    this.renderer.domElement.style.cssText =
+      "position:absolute;inset:0;width:100%;height:100%;display:block;";
     this.container.prepend(this.renderer.domElement);
+    this.renderer.domElement.title = "Tap a star or pet to say hello";
+    this.renderer.domElement.addEventListener("click", (event) => {
+      if (!this.running) return;
+      const r = this.renderer.domElement.getBoundingClientRect();
+      const x = event.clientX - r.left,
+        y = event.clientY - r.top;
+      const hits = (point, radius) => {
+        const p = point.clone().project(this.camera);
+        const px = ((p.x + 1) * r.width) / 2,
+          py = ((1 - p.y) * r.height) / 2;
+        const depth = -point.applyMatrix4(this.camera.matrixWorldInverse).z;
+        const size = (radius * r.height * this.camera.projectionMatrix.elements[5]) / (2 * depth);
+        return Math.hypot(px - x, py - y) < Math.max(32, size);
+      };
+      const actor = this.performer;
+      if (actor.pet.visible && hits(actor.pet.getWorldPosition(new THREE.Vector3()), 0.52)) {
+        this.onTap?.("pet");
+      } else if ([2.82, 1.42].some((h) => hits(actor.localToWorld(new THREE.Vector3(0, h, 0.19)), 0.96))) {
+        this.onTap?.("wave");
+      }
+    });
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x1f0e3a, 0.02);
@@ -112,67 +124,8 @@ export class Runway3D {
       this.flashLights.push(fl);
     }
 
-    // Performer Group — GROUNDED so pixel y = FOOT_SOLE_Y sits at EXACTLY y = 0.0 on the catwalk!
-    this.performerGroup = new THREE.Group();
-    this.performerTex = new THREE.CanvasTexture(this.animCanvas);
-    this.performerTex.colorSpace = THREE.SRGBColorSpace;
-    const mat = new THREE.MeshBasicMaterial({
-      map: this.performerTex,
-      transparent: true,
-      side: THREE.DoubleSide,
-      alphaTest: 0.04
-    });
-
-    const aspect = DOLL_W / DOLL_H;
-    const planeH = 4.95;
-    const planeW = planeH * aspect;
-    // Empty transparent margin below shoe soles in world units:
-    const bottomPadRatio = (DOLL_H - FOOT_SOLE_Y) / DOLL_H; // ~0.1234
-    const footOffsetY = planeH * (0.5 - bottomPadRatio);     // puts pixel y=FOOT_SOLE_Y right at world y=0!
-
-    const dollGeo = new THREE.PlaneGeometry(planeW, planeH);
-    this.performerMesh = new THREE.Mesh(dollGeo, mat);
-    this.performerMesh.position.y = footOffsetY;
-    this.performerGroup.add(this.performerMesh);
-
-    // Glossy catwalk reflection mirrored right at the shoe soles (world y=0)!
-    const reflMat = new THREE.MeshBasicMaterial({
-      map: this.performerTex,
-      transparent: true,
-      opacity: 0.24,
-      side: THREE.DoubleSide,
-      alphaTest: 0.04
-    });
-    this.reflMesh = new THREE.Mesh(dollGeo, reflMat);
-    this.reflMesh.scale.y = -0.52;
-    this.reflMesh.position.y = -footOffsetY * 0.52;
-    this.performerGroup.add(this.reflMesh);
-
-    // Dual grounded foot contact shadows directly beneath Left & Right shoes on y = 0.014!
-    const footShadowGeo = new THREE.CircleGeometry(0.46, 24);
-    this.leftShadowMat = new THREE.MeshBasicMaterial({ color: 0x160726, transparent: true, opacity: 0.44 });
-    this.rightShadowMat = new THREE.MeshBasicMaterial({ color: 0x160726, transparent: true, opacity: 0.44 });
-    this.leftShadow = new THREE.Mesh(footShadowGeo, this.leftShadowMat);
-    this.leftShadow.rotation.x = -Math.PI / 2;
-    this.leftShadow.scale.set(1.0, 0.65, 1.0);
-    this.leftShadow.position.set(-0.42, 0.015, 0);
-
-    this.rightShadow = new THREE.Mesh(footShadowGeo, this.rightShadowMat);
-    this.rightShadow.rotation.x = -Math.PI / 2;
-    this.rightShadow.scale.set(1.0, 0.65, 1.0);
-    this.rightShadow.position.set(0.42, 0.015, 0);
-
-    // Soft ambient body ground shadow under feet
-    const bodyShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.05, 32),
-      new THREE.MeshBasicMaterial({ color: 0x160726, transparent: true, opacity: 0.22 })
-    );
-    bodyShadow.rotation.x = -Math.PI / 2;
-    bodyShadow.scale.set(1.0, 0.55, 1.0);
-    bodyShadow.position.set(0, 0.01, 0);
-
-    this.performerGroup.add(bodyShadow, this.leftShadow, this.rightShadow);
-    this.scene.add(this.performerGroup);
+    this.performer = new Performer();
+    this.scene.add(this.performer);
 
     // Pool of glowing catwalk footstep sparkle rings spawned whenever a shoe plants!
     const ringGeo = new THREE.RingGeometry(0.18, 0.34, 24);
@@ -201,7 +154,10 @@ export class Runway3D {
       m.visible = false;
       this.scene.add(m);
       this.confetti.push({
-        mesh: m, vx: 0, vy: 0, vz: 0,
+        mesh: m,
+        vx: 0,
+        vy: 0,
+        vz: 0,
         rx: (Math.random() - 0.5) * 0.14,
         ry: (Math.random() - 0.5) * 0.14
       });
@@ -210,7 +166,8 @@ export class Runway3D {
     // 3D Emote Particle Pool (floating hearts & golden stars when player taps Pose buttons!)
     const makeEmoteTex = (emoji) => {
       const ec = document.createElement("canvas");
-      ec.width = 96; ec.height = 96;
+      ec.width = 96;
+      ec.height = 96;
       const ectx = ec.getContext("2d");
       ectx.font = "72px serif";
       ectx.textAlign = "center";
@@ -222,23 +179,54 @@ export class Runway3D {
     };
     this.heartTex = makeEmoteTex("💖");
     this.starTex = makeEmoteTex("⭐");
+    this.heart = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.heartTex,
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false
+      })
+    );
+    this.heart.renderOrder = 10;
+    this.heart.visible = false;
+    this.performer.add(this.heart);
     for (let i = 0; i < 24; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.heartTex, transparent: true, opacity: 0 }));
+      const sp = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.heartTex, transparent: true, opacity: 0 })
+      );
       sp.visible = false;
       this.scene.add(sp);
       this.emoteParticles.push({ sprite: sp, vx: 0, vy: 0, vz: 0, age: 99 });
     }
 
-    // Drifting ambient fairy-dust bokeh through the spotlights
+    // A single draw call for all the softly glowing background specks.
     const bPos = [];
-    for (let i = 0; i < 120; i++) {
-      bPos.push((Math.random() - 0.5) * 16, 0.5 + Math.random() * 10, -10 + Math.random() * 18);
+    for (let i = 0; i < 220; i++) {
+      bPos.push((Math.random() - 0.5) * 22, Math.random() * 9, -14 + Math.random() * 16);
     }
     const bGeo = new THREE.BufferGeometry();
     bGeo.setAttribute("position", new THREE.Float32BufferAttribute(bPos, 3));
-    this.bokehPoints = new THREE.Points(bGeo, new THREE.PointsMaterial({
-      color: 0xffe8f7, size: 0.16, transparent: true, opacity: 0.65
-    }));
+    const dot = document.createElement("canvas");
+    dot.width = dot.height = 48;
+    const gc = dot.getContext("2d");
+    const falloff = gc.createRadialGradient(24, 24, 0, 24, 24, 24);
+    falloff.addColorStop(0, "#fff");
+    falloff.addColorStop(0.28, "#fff9");
+    falloff.addColorStop(1, "#fff0");
+    gc.fillStyle = falloff;
+    gc.fillRect(0, 0, 48, 48);
+    this.bokehPoints = new THREE.Points(
+      bGeo,
+      new THREE.PointsMaterial({
+        map: new THREE.CanvasTexture(dot),
+        color: 0xfff0da,
+        size: 0.24,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false
+      })
+    );
     this.scene.add(this.bokehPoints);
 
     window.addEventListener("resize", this.onResize);
@@ -251,13 +239,25 @@ export class Runway3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    const top = document.getElementById("hypeWrap").getBoundingClientRect().bottom;
+    const bottom = document.getElementById("runwayControls").getBoundingClientRect().top;
+    this.safeFraction = THREE.MathUtils.clamp((bottom - top - 20) / h, 0.34, 0.94);
+    this.centerOffset = (top + bottom - h) / (2 * h);
   }
 
-  setSpeed(scale) { this.speedScale = scale; }
-  setCameraMode(mode) { this.cameraMode = mode; }
+  setPaused(paused) {
+    this.paused = paused;
+  }
+
+  setSpeed(scale) {
+    this.speedScale = scale;
+  }
+  setCameraMode(mode) {
+    this.cameraMode = mode;
+  }
 
   spawnStepRing(worldX, worldZ) {
-    const slot = this.stepRings.find(r => r.age > 0.65) || this.stepRings[0];
+    const slot = this.stepRings.find((r) => r.age > 0.65) || this.stepRings[0];
     slot.age = 0;
     slot.mesh.visible = true;
     slot.mesh.position.set(worldX, 0.025, worldZ);
@@ -265,124 +265,23 @@ export class Runway3D {
     slot.mat.opacity = 0.85;
   }
 
-  // Draws an articulated walking frame onto this.animCanvas so her legs actually step,
-  // her planted foot stays locked at FOOT_SOLE_Y, her skirt sways, and her head stabilizes!
-  renderWalkFrame(walkPhase, strideAmp) {
-    const ctx = this.animCtx;
-    ctx.clearRect(0, 0, DOLL_W, DOLL_H);
-
-    if (strideAmp < 0.01) {
-      ctx.drawImage(this.sourceCanvas, 0, 0);
-      if (this.currentLook && this.currentLook.pet && this.currentLook.pet !== "none") {
-        drawPet(ctx, this.currentLook.pet, this.simTime * 5.2);
-      }
-      if (this.performerTex) this.performerTex.needsUpdate = true;
-      return;
-    }
-
-    const s = Math.sin(walkPhase);
-    const leftLift = Math.max(0, s) * strideAmp;            // >0 when left leg swings forward
-    const rightLift = Math.max(0, -s) * strideAmp;          // >0 when right leg swings forward
-    const hipSwayX = s * 11 * strideAmp;                    // confident catwalk hip shift
-    const hipTilt = s * 0.042 * strideAmp;                  // sassy shoulder/hip tilt
-    const weightDipY = Math.abs(Math.cos(walkPhase)) * 11 * strideAmp; // grounded dip on each plant!
-
-    if (this.isLongGown) {
-      // Long gown (princess gown / mermaid):
-      // 1) Draw shoes stepping out cleanly under the hem!
-      const drawFoot = (isLeft, lift) => {
-        const sx = isLeft ? 200 : CENTER_X;
-        const sw = isLeft ? (CENTER_X - 200) : (640 - CENTER_X);
-        const sy = 975, sh = 145;
-        ctx.save();
-        const px = isLeft ? 345 : 490;
-        ctx.translate(px, FOOT_SOLE_Y - lift * 24);
-        ctx.rotate((isLeft ? -1 : 1) * lift * 0.14);
-        ctx.scale(1 + lift * 0.09, 1 - lift * 0.04);
-        ctx.drawImage(this.sourceCanvas, sx, sy, sw, sh, sx - px, sy - FOOT_SOLE_Y, sw, sh);
-        ctx.restore();
-      };
-      drawFoot(true, leftLift);
-      drawFoot(false, rightLift);
-
-      // 2) Flowing torso & skirt with natural hem sway + grounded vertical weight transfer
-      ctx.save();
-      ctx.translate(CENTER_X + hipSwayX, NECK_Y + weightDipY);
-      ctx.rotate(hipTilt);
-      ctx.drawImage(
-        this.sourceCanvas,
-        0, NECK_Y - 12, DOLL_W, (FOOT_SOLE_Y - 12) - (NECK_Y - 12),
-        -CENTER_X, -12, DOLL_W, (FOOT_SOLE_Y - 12) - (NECK_Y - 12)
-      );
-      ctx.restore();
-    } else {
-      // Short dresses / tutu / hoodie / two-piece / onesie:
-      // 1) Articulated Left & Right Legs + Shoes!
-      const drawLeg = (isLeft, lift) => {
-        const sx = isLeft ? 160 : CENTER_X;
-        const sw = isLeft ? (CENTER_X - 160) : (680 - CENTER_X);
-        const sy = LEG_SPLIT_Y;
-        const sh = DOLL_H - sy;
-        const hipX = isLeft ? 360 : 474;
-        ctx.save();
-        // Planted leg stays locked at FOOT_SOLE_Y; stepping leg lifts & strides forward!
-        ctx.translate(hipX + hipSwayX * 0.45, sy + weightDipY * 0.4 - lift * 28);
-        ctx.rotate((isLeft ? -1 : 1) * lift * 0.15);
-        ctx.scale(1 + lift * 0.085, 1 - lift * 0.05);
-        ctx.drawImage(this.sourceCanvas, sx, sy, sw, sh, sx - hipX, 0, sw, sh);
-        ctx.restore();
-      };
-      // Draw trailing/planted leg first, then stepping forward leg on top!
-      if (leftLift >= rightLift) {
-        drawLeg(false, rightLift);
-        drawLeg(true, leftLift);
-      } else {
-        drawLeg(true, leftLift);
-        drawLeg(false, rightLift);
-      }
-
-      // 2) Torso, arms & skirt (y = NECK_Y .. LEG_SPLIT_Y + overlap)
-      ctx.save();
-      ctx.translate(CENTER_X + hipSwayX, NECK_Y + weightDipY);
-      ctx.rotate(hipTilt);
-      ctx.drawImage(
-        this.sourceCanvas,
-        0, NECK_Y - 12, DOLL_W, (LEG_SPLIT_Y + 34) - (NECK_Y - 12),
-        -CENTER_X, -12, DOLL_W, (LEG_SPLIT_Y + 34) - (NECK_Y - 12)
-      );
-      ctx.restore();
-    }
-
-    // 3) Stabilized Head, Hair & Tiara/Crown with charming counter-tilt!
-    ctx.save();
-    ctx.translate(CENTER_X + hipSwayX * 0.65, NECK_Y + weightDipY * 0.85);
-    ctx.rotate(-hipTilt * 0.55);
-    ctx.drawImage(
-      this.sourceCanvas,
-      0, 0, DOLL_W, NECK_Y + 12,
-      -CENTER_X, -NECK_Y, DOLL_W, NECK_Y + 12
-    );
-    ctx.restore();
-
-    // 4) Hopping Pet Sidekick trotting joyfully right beside the model!
-    if (this.currentLook && this.currentLook.pet && this.currentLook.pet !== "none") {
-      drawPet(ctx, this.currentLook.pet, walkPhase * 1.25);
-    }
-
-    // Update dual contact shadows on the 3D catwalk floor!
-    if (this.leftShadow && this.rightShadow) {
-      this.leftShadow.position.set(-0.42 + hipSwayX * 0.005, 0.015, leftLift * 0.35);
-      this.rightShadow.position.set(0.42 + hipSwayX * 0.005, 0.015, rightLift * 0.35);
-      this.leftShadowMat.opacity = 0.46 - leftLift * 0.24;
-      this.rightShadowMat.opacity = 0.46 - rightLift * 0.24;
-    }
-
-    if (this.performerTex) this.performerTex.needsUpdate = true;
-  }
-
   buildVenue(venueId) {
     this.init();
-    if (this.venueGroup) this.scene.remove(this.venueGroup);
+    if (this.venueGroup && this.venueId === venueId) {
+      this.onResize();
+      return;
+    }
+    if (this.venueGroup) {
+      const old = new Set();
+      this.venueGroup.traverse((node) => {
+        if (node.geometry) old.add(node.geometry);
+        if (node.material) old.add(node.material);
+      });
+      old.forEach((resource) => resource.dispose());
+      this.scene.remove(this.venueGroup);
+    }
+    this.venueId = venueId;
+    this.onResize();
 
     this.venueGroup = new THREE.Group();
     this.spotCones = [];
@@ -391,14 +290,30 @@ export class Runway3D {
     this.discoBall = null;
 
     const palettes = {
-      mall:  { sky: 0x3b2260, catwalk: 0xff6da8, trim: 0x8ecae6, floor: 0x2a1847, spot: 0xfff0cc },
-      city:  { sky: 0x1d1a4c, catwalk: 0xff5fa2, trim: 0xffd166, floor: 0x1d123b, spot: 0xffe8b0 },
-      tv:    { sky: 0x180036, catwalk: 0x7209b7, trim: 0x4cc9f0, floor: 0x0e0022, spot: 0x72efdd },
-      ny:    { sky: 0x0a0d2a, catwalk: 0xf72585, trim: 0xffd60a, floor: 0x08071c, spot: 0xfff3b0 },
+      mall: { sky: 0x3b2260, catwalk: 0xff6da8, trim: 0x8ecae6, floor: 0x2a1847, spot: 0xfff0cc },
+      city: { sky: 0x1d1a4c, catwalk: 0xff5fa2, trim: 0xffd166, floor: 0x1d123b, spot: 0xffe8b0 },
+      tv: { sky: 0x180036, catwalk: 0x7209b7, trim: 0x4cc9f0, floor: 0x0e0022, spot: 0x72efdd },
+      ny: { sky: 0x0a0d2a, catwalk: 0xf72585, trim: 0xffd60a, floor: 0x08071c, spot: 0xfff3b0 },
       paris: { sky: 0x120b2e, catwalk: 0xff2d95, trim: 0xffd60a, floor: 0x100824, spot: 0xffe49e }
     };
     const pal = palettes[venueId] || palettes.mall;
-    this.scene.background = new THREE.Color(pal.sky);
+    this.scene.background?.dispose();
+    const backdrop = document.createElement("canvas");
+    backdrop.width = 8;
+    backdrop.height = 512;
+    const sky = backdrop.getContext("2d");
+    const glow = sky.createLinearGradient(0, 0, 0, 512);
+    glow.addColorStop(0, "#140c31");
+    glow.addColorStop(0.33, "#" + pal.sky.toString(16).padStart(6, "0"));
+    glow.addColorStop(0.56, venueId === "tv" ? "#6058ed" : "#b64e99");
+    glow.addColorStop(1, "#241542");
+    sky.fillStyle = glow;
+    sky.fillRect(0, 0, 8, 512);
+    this.scene.background = new THREE.CanvasTexture(backdrop);
+    this.scene.background.colorSpace = THREE.SRGBColorSpace;
+    this.backstage = new THREE.Group();
+    this.audience = [new THREE.Group(), new THREE.Group()];
+    this.venueGroup.add(this.backstage, ...this.audience);
     this.scene.fog.color.setHex(pal.sky);
 
     // Arena floor
@@ -435,7 +350,10 @@ export class Runway3D {
 
     // Glowing runway edge strips & animated chase bulbs
     const trimMat = new THREE.MeshStandardMaterial({
-      color: pal.trim, emissive: pal.trim, emissiveIntensity: 0.75, roughness: 0.2
+      color: pal.trim,
+      emissive: pal.trim,
+      emissiveIntensity: 0.75,
+      roughness: 0.2
     });
     for (const side of [-2.26, 2.26]) {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.4, 22.1), trimMat);
@@ -450,20 +368,49 @@ export class Runway3D {
       }
     }
 
-    // Back Stage Arch & Curtains
-    const arch = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.32, 16, 48, Math.PI), trimMat);
-    arch.position.set(0, 0.2, -12.5);
-    this.venueGroup.add(arch);
-
-    const curtainMat = new THREE.MeshStandardMaterial({
-      color: venueId === "mall" ? 0x8ecae6 : (venueId === "tv" ? 0x4361ee : 0xa4133c),
-      roughness: 0.8
+    // A stepped proscenium, velvet folds and a ring of warm marquee bulbs.
+    const halo = new THREE.MeshBasicMaterial({ color: 0xffe9a3, toneMapped: false });
+    const metal = new THREE.MeshStandardMaterial({
+      color: 0xffb449,
+      roughness: 0.26,
+      metalness: 0.28,
+      emissive: 0xf58937,
+      emissiveIntensity: 0.52
     });
-    for (let i = -5; i <= 5; i++) {
-      if (Math.abs(i) < 2) continue;
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.72, 12, 14), curtainMat);
-      col.position.set(i * 1.45, 5.5, -13.2);
-      this.venueGroup.add(col);
+    for (const [r, tube, material] of [
+      [4.0, 0.27, metal],
+      [3.71, 0.042, halo],
+      [4.31, 0.052, halo],
+      [4.92, 0.046, trimMat]
+    ]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 12, 64, Math.PI), material);
+      arch.position.set(0, 1.28, -10.15);
+      this.backstage.add(arch);
+    }
+    const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.084, 10, 8), halo, 37);
+    for (let i = 0; i <= 36; i++) {
+      const a = (i * Math.PI) / 36;
+      lamps.setMatrixAt(
+        i,
+        new THREE.Matrix4().makeTranslation(4 * Math.cos(a), 1.28 + 4 * Math.sin(a), -9.89)
+      );
+    }
+    this.backstage.add(lamps);
+    const velvet = new THREE.MeshStandardMaterial({
+      color: venueId === "tv" ? 0x5244aa : 0x961347,
+      roughness: 0.78,
+      emissive: 0x460533,
+      emissiveIntensity: 0.44
+    });
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < 10; j++) {
+        const fold = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.44, 13, 16), velvet);
+        fold.position.set(side * (3.85 + j * 0.82), 5.94, -10.9 - (j % 2) * 0.2);
+        this.backstage.add(fold);
+      }
+      const ankle = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.31, 1.5, 12), metal);
+      ankle.position.set(side * 4, 0.55, -10.15);
+      this.backstage.add(ankle);
     }
 
     // Sweeping Volumetric Spotlight Cones
@@ -472,8 +419,11 @@ export class Runway3D {
     for (let i = 0; i < 4; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: i % 2 === 0 ? pal.spot : pal.trim,
-        transparent: true, opacity: 0.13, side: THREE.DoubleSide,
-        depthWrite: false, blending: THREE.AdditiveBlending
+        transparent: true,
+        opacity: 0.13,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
       });
       const cone = new THREE.Mesh(coneGeo, mat);
       cone.position.set((i - 1.5) * 4.2, 11.5, -5 - (i % 2) * 4);
@@ -492,15 +442,18 @@ export class Runway3D {
           head.position.set(x, 1.05 + row * 0.35, z);
           const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.38, 1.1, 8), audMat);
           body.position.set(x, 0.3 + row * 0.35, z);
-          this.venueGroup.add(head, body);
+          this.audience[side < 0 ? 0 : 1].add(head, body);
           if ((Math.abs(Math.round(z)) + row) % 3 === 0) {
             const stick = new THREE.Mesh(
               new THREE.SphereGeometry(0.11, 8, 8),
-              new THREE.MeshBasicMaterial({ color: stickColors[Math.abs(Math.round(z * 2)) % stickColors.length] })
+              new THREE.MeshBasicMaterial({
+                color: stickColors[Math.abs(Math.round(z * 2)) % stickColors.length]
+              })
             );
-            const baseX = x - side * 0.25, baseY = 1.6 + row * 0.35;
+            const baseX = x - side * 0.25,
+              baseY = 1.6 + row * 0.35;
             stick.position.set(baseX, baseY, z);
-            this.venueGroup.add(stick);
+            this.audience[side < 0 ? 0 : 1].add(stick);
             this.lightsticks.push({ mesh: stick, baseX, baseY, phase: z * 0.9 + row });
           }
         }
@@ -510,41 +463,63 @@ export class Runway3D {
     // Iconic 3D Venue Landmarks
     if (venueId === "paris") {
       const tower = new THREE.Group();
-      const tMat = new THREE.MeshStandardMaterial({ color: 0xffd60a, emissive: 0xff9505, emissiveIntensity: 0.45, metalness: 0.7, roughness: 0.3 });
+      const tMat = new THREE.MeshStandardMaterial({
+        color: 0xffd60a,
+        emissive: 0xff9505,
+        emissiveIntensity: 0.45,
+        metalness: 0.7,
+        roughness: 0.3
+      });
       const legGeo = new THREE.CylinderGeometry(0.18, 0.48, 7, 6);
-      for (const [lx, lz, rz, rx] of [[-1.6,-1.6,-0.22,0.22],[1.6,-1.6,0.22,0.22],[-1.6,1.6,-0.22,-0.22],[1.6,1.6,0.22,-0.22]]) {
+      for (const [lx, lz, rz, rx] of [
+        [-1.6, -1.6, -0.22, 0.22],
+        [1.6, -1.6, 0.22, 0.22],
+        [-1.6, 1.6, -0.22, -0.22],
+        [1.6, 1.6, 0.22, -0.22]
+      ]) {
         const leg = new THREE.Mesh(legGeo, tMat);
-        leg.position.set(lx, 3.2, lz); leg.rotation.set(rx, 0, rz);
+        leg.position.set(lx, 3.2, lz);
+        leg.rotation.set(rx, 0, rz);
         tower.add(leg);
       }
       const mid = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.5, 6.5, 4), tMat);
-      mid.position.y = 8.8; mid.rotation.y = Math.PI / 4;
+      mid.position.y = 8.8;
+      mid.rotation.y = Math.PI / 4;
       const spire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 5.5, 4), tMat);
-      spire.position.y = 14.5; spire.rotation.y = Math.PI / 4;
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      spire.position.y = 14.5;
+      spire.rotation.y = Math.PI / 4;
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.32, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
       beacon.position.y = 17.3;
       tower.add(mid, spire, beacon);
       tower.position.set(0, -0.3, -22);
-      this.venueGroup.add(tower);
+      this.backstage.add(tower);
     } else if (venueId === "ny" || venueId === "city") {
       const bMat = new THREE.MeshStandardMaterial({ color: 0x161b40, roughness: 0.5, metalness: 0.4 });
       const winMat = new THREE.MeshBasicMaterial({ color: 0xffd60a });
       for (let i = -8; i <= 8; i++) {
-        const h = 5 + ((Math.abs(i * 17) % 9) * 1.15);
+        const h = 5 + (Math.abs(i * 17) % 9) * 1.15;
         const w = 1.6 + (Math.abs(i) % 3) * 0.4;
         const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 2.2), bMat);
         b.position.set(i * 2.25, h / 2 - 0.3, -22 - (Math.abs(i) % 3) * 2.5);
-        this.venueGroup.add(b);
+        this.backstage.add(b);
         for (let wy = 1.2; wy < h - 0.8; wy += 1.1) {
           const win = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.65, 0.22), winMat);
           win.position.set(b.position.x, wy, b.position.z + 1.12);
-          this.venueGroup.add(win);
+          this.backstage.add(win);
         }
       }
     } else if (venueId === "tv") {
       this.discoBall = new THREE.Mesh(
         new THREE.IcosahedronGeometry(1.55, 2),
-        new THREE.MeshStandardMaterial({ color: 0xe9ecef, metalness: 0.95, roughness: 0.12, flatShading: true })
+        new THREE.MeshStandardMaterial({
+          color: 0xe9ecef,
+          metalness: 0.95,
+          roughness: 0.12,
+          flatShading: true
+        })
       );
       this.discoBall.position.set(0, 8.6, -4.5);
       this.venueGroup.add(this.discoBall);
@@ -554,7 +529,7 @@ export class Runway3D {
           new THREE.MeshBasicMaterial({ color: [0xff2d95, 0x4cc9f0, 0xffd60a][r] })
         );
         ring.position.set(0, 4.5, -14 - r * 2);
-        this.venueGroup.add(ring);
+        this.backstage.add(ring);
       }
     } else {
       const colMat = new THREE.MeshStandardMaterial({ color: 0xf7e1ff, roughness: 0.3 });
@@ -562,11 +537,28 @@ export class Runway3D {
         for (const sz of [-8, -2, 4]) {
           const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 11, 16), colMat);
           pillar.position.set(sx, 5, sz);
-          this.venueGroup.add(pillar);
+          this.audience[sx < 0 ? 0 : 1].add(pillar);
         }
       }
     }
 
+    // Continuous balcony and marquee lights complete the reverse angle.
+    const railMat = new THREE.MeshBasicMaterial({ color: pal.trim, toneMapped: false });
+    for (const y of [1.8, 2.1, 5.7]) {
+      const rail = new THREE.Mesh(new THREE.TorusGeometry(18, 0.04, 6, 96), railMat);
+      rail.rotation.x = Math.PI / 2;
+      rail.position.y = y;
+      this.venueGroup.add(rail);
+    }
+    const balcony = new THREE.InstancedMesh(new THREE.SphereGeometry(0.11, 6, 6), halo, 256);
+    for (let i = 0; i < 256; i++) {
+      const a = (i * TAU) / 128;
+      balcony.setMatrixAt(
+        i,
+        new THREE.Matrix4().makeTranslation(17.7 * Math.cos(a), i < 128 ? 2.5 : 5.25, 17.7 * Math.sin(a))
+      );
+    }
+    this.venueGroup.add(balcony);
     const starPos = [];
     for (let i = 0; i < 220; i++) {
       starPos.push((Math.random() - 0.5) * 60, 4 + Math.random() * 24, -10 - Math.random() * 35);
@@ -579,13 +571,15 @@ export class Runway3D {
   }
 
   burstConfetti() {
+    const z = this.performer.position.z;
     for (const c of this.confetti) {
       c.mesh.visible = true;
-      c.mesh.position.set((Math.random() - 0.5) * 9, 6 + Math.random() * 5, (Math.random() - 0.5) * 7 + 1);
-      c.vx = (Math.random() - 0.5) * 0.04;
-      c.vy = -(0.045 + Math.random() * 0.055);
-      c.vz = (Math.random() - 0.5) * 0.04;
+      c.mesh.position.set((Math.random() - 0.5) * 10, 4.5 + Math.random() * 4, z - 0.9 - Math.random() * 3);
+      c.vx = (Math.random() - 0.5) * 1.8;
+      c.vy = -(1.9 + Math.random() * 2.1);
+      c.vz = -0.14;
     }
+    if (this.printTex) this.emit(this.printTex, true);
   }
 
   triggerFlash() {
@@ -595,98 +589,153 @@ export class Runway3D {
   }
 
   setPerformerLook(look, isPlayer = true) {
-    this.currentLook = look;
-    this.isZoeyPerformer = isPlayer;
-    this.isLongGown = !!(look && (look.style === "gown" || look.style === "mermaid"));
-    // Composite model without pet into sourceCanvas so pet can hop independently at 60fps!
-    compositeDoll(this.sourceCanvas, look, 0, { includePet: false, includeFingerPaint: isPlayer });
-    this.renderWalkFrame(0, 0);
+    this.performer.dress(look, isPlayer);
+    this.resetActions();
+    this.printTex?.dispose();
+    this.printTex = null;
+    if (look.sketch) {
+      this.printTex = new THREE.CanvasTexture(stamp(look.sketch));
+      this.printTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    for (const c of this.confetti) c.mesh.visible = false;
+    for (const p of this.emoteParticles) p.sprite.visible = false;
+    for (const r of this.stepRings) r.mesh.visible = false;
+    document.getElementById("posePetBtn").hidden = !this.performer.pet.visible;
+    this.onResize();
   }
 
-  // Interactive Pose Burst ("kiss" floating hearts | "peace" golden stars | "twirl" 360° spin!)
-  triggerEmote(kind) {
-    if (!this.performerGroup) return;
-    sparkleChime();
-    this.triggerFlash();
-    const pz = this.performerGroup.position.z;
+  resetActions() {
+    this.petTime = this.emoteTime = this.turnTime = this.cheerTime = this.walkTime = 0;
+    this.emoteKind = this.nextEmote = null;
+    this.cheerSide = 1;
+    this.poseIndex = 0;
+    document.getElementById("posePeaceBtn").textContent = POSES[0][1];
+  }
 
-    if (kind === "twirl") {
-      this.triggerPreviewTwirl();
-      return;
-    }
+  cheer(side) {
+    if (!this.running || this.cheerTime > 0.16) return;
+    this.cheerSide = side;
+    this.cheerTime = 1.12;
+  }
 
-    const tex = kind === "kiss" ? this.heartTex : this.starTex;
-    this.emoteKind = kind;
-    this.emoteTimer = 0.85;
-    if (this.currentLook) {
-      const tmp = Object.assign({}, this.currentLook, { expression: kind === "kiss" ? "kiss" : "wink" });
-      compositeDoll(this.sourceCanvas, tmp, 0, { includePet: false });
-      setTimeout(() => {
-        if (this.currentLook) compositeDoll(this.sourceCanvas, this.currentLook, 0, { includePet: false });
-      }, 900);
-    }
-
-    let spawned = 0;
-    for (const p of this.emoteParticles) {
-      if (spawned >= 12) break;
+  emit(tex, rain = false) {
+    const z = this.performer.position.z;
+    const count = rain ? 24 : 12;
+    for (let i = 0; i < count; i++) {
+      const p = this.emoteParticles[i];
       p.age = 0;
+      p.rain = rain;
       p.sprite.material.map = tex;
       p.sprite.material.opacity = 1;
+      p.sprite.material.toneMapped = false;
       p.sprite.visible = true;
-      p.sprite.scale.setScalar(0.55 + Math.random() * 0.4);
-      p.sprite.position.set((Math.random() - 0.5) * 1.4, 2.2 + Math.random() * 1.4, pz + 0.3);
-      p.vx = (Math.random() - 0.5) * 1.8;
-      p.vy = 1.6 + Math.random() * 1.4;
-      p.vz = (Math.random() - 0.5) * 0.8;
-      spawned++;
+      const side = i % 2 ? 1 : -1;
+      p.sprite.scale.setScalar(rain ? 0.5 + Math.random() * 0.38 : 0.23 + Math.random() * 0.29);
+      p.sprite.position.set(
+        side * (rain ? 1.05 + Math.random() * 2.4 : 0.32),
+        rain ? 4.2 + Math.random() * 3 : 2.6,
+        z - 0.48
+      );
+      p.vx = side * (rain ? 0.05 : 0.9 + Math.random() * 1.2);
+      p.vy = rain ? -1.9 - Math.random() : 0.9 + Math.random() * 1.6;
+      p.vz = rain ? -0.22 : 0.1;
     }
+  }
+
+  triggerEmote(kind) {
+    if (!this.running || (kind === "twirl" && this.turnTime > 0)) return false;
+    if (kind === "twirl") {
+      this.turnTime = 1.65;
+      this.burstConfetti();
+      applause(0.8);
+    } else if (kind === "pet") {
+      if (!this.performer.pet.visible || this.petTime > 0) return false;
+      this.petTime = 1.05;
+      petChirp();
+      this.emit(this.printTex || this.heartTex);
+    } else {
+      if (kind === "peace") {
+        kind = POSES[this.poseIndex][0];
+        this.poseIndex = (this.poseIndex + 1) % POSES.length;
+        document.getElementById("posePeaceBtn").textContent = POSES[this.poseIndex][1];
+      }
+      // Finish the current reach before lifting the other arm.
+      if (this.emoteTime > 0) this.nextEmote = kind;
+      else this.beginGesture(kind);
+    }
+    return true;
+  }
+
+  beginGesture(kind) {
+    this.emoteTime = GESTURE_SECONDS;
+    this.emoteKind = kind;
+    this.nextEmote = null;
+    if (kind !== "kiss") this.emit(kind === "heart" ? this.heartTex : this.starTex);
+    sparkleChime();
   }
 
   startLoop() {
     if (this.running) return;
     this.running = true;
-    this.lastFrameTime = performance.now();
+    let last = performance.now();
     const loop = (now) => {
       if (!this.running) return;
-      this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.05, (now - this.lastFrameTime) * 0.001) * this.speedScale;
-      this.lastFrameTime = now;
+      // Elapsed simulation time also governs phase changes and pose duration.
+      // A slow-motion toggle never restarts an action or jumps ahead.
+      const dt = THREE.MathUtils.clamp((now - last) / 1000, 0, 0.15) * this.speedScale;
+      last = now;
+      if (this.paused) {
+        this.raf = requestAnimationFrame(loop);
+        return;
+      }
       this.simTime += dt;
-      this.update(now, dt);
+      this.update(dt);
       this.renderer.render(this.scene, this.camera);
+      this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
   }
 
   stopLoop() {
-    this.running = false;
+    this.running = this.paused = false;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = null;
+    this.complete?.(false);
+    this.complete = null;
+    this.phase = "idle";
     stopRunwayMusic();
   }
 
-  applyCamera(targetZ, defaultPos, defaultLook) {
-    const aspectPad = Math.max(0, 0.85 - (this.camera ? this.camera.aspect : 1)) * 7.5;
-    if (this.cameraMode === "side") {
-      // Clear 3/4 side-angle catwalk view so you can see feet planted & striding!
-      this.camera.position.set(5.4, 2.35, targetZ + 4.8 + aspectPad * 0.4);
-      this.camera.lookAt(0, 1.85, targetZ);
-    } else if (this.cameraMode === "low") {
-      // Glamorous low-angle floor-level fashion photographer view!
-      this.camera.position.set(1.2, 0.95, targetZ + 6.4 + aspectPad * 0.7);
-      this.camera.lookAt(0, 2.2, targetZ);
-    } else if (this.cameraMode === "front") {
-      this.camera.position.set(0, 2.3, targetZ + 7.2 + aspectPad);
-      this.camera.lookAt(0, 2.0, targetZ);
-    } else {
-      this.camera.position.set(defaultPos[0], defaultPos[1], defaultPos[2] + aspectPad);
-      this.camera.lookAt(defaultLook[0], defaultLook[1], defaultLook[2]);
-    }
+  applyCamera(z, travel, portrait, turn, dt) {
+    const mode = this.cameraMode;
+    const motion = !this.reduceMotion.matches;
+    const automatic = mode === "auto" && motion;
+    const full = Math.max(4.28 / this.safeFraction, 3.85 / this.camera.aspect);
+    const close = Math.max(2.04 / this.safeFraction, 2.44 / this.camera.aspect);
+    const targetAngle =
+      mode === "side" ? 0.54 : mode === "low" ? -0.16 : automatic ? 0.23 * (1 - travel) - 0.09 * travel : 0;
+    const response = 1 - Math.exp(-6.5 * dt);
+    this.azimuth = lerp(this.azimuth ?? targetAngle, targetAngle, response);
+    this.detail = lerp(this.detail ?? 0, automatic ? portrait : 0, response);
+    this.height = lerp(this.height ?? 2.18, mode === "low" ? 1.08 : 2.18, response);
+    const orbit = this.performer.rotation.y;
+    const a = this.azimuth + orbit;
+    const targetY = lerp(1.98, 2.79, this.detail);
+    const shot = lerp(full * (automatic ? 1 + 0.38 * (1 - travel) : 1), close, this.detail);
+    const distance = shot / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) + 0.25;
+    const cameraY = lerp(this.height, 2.83, this.detail) + (motion ? 0.75 * Math.sin(Math.PI * turn) : 0);
+    const x = this.performer.position.x;
+    this.camera.position.set(x + Math.sin(a) * distance, cameraY, z + Math.cos(a) * distance);
+    this.camera.lookAt(x, targetY + this.centerOffset * shot, z);
+    // The orbit runs outside the audience rows. Cull the near side as the
+    // camera passes through it, leaving the opposite grandstand in shot.
+    this.backstage.visible = this.camera.position.z > z - 3;
+    this.audience[0].visible = this.camera.position.x > -3.1;
+    this.audience[1].visible = this.camera.position.x < 3.1;
   }
 
-  update(now, dt) {
+  update(dt) {
     const t = this.simTime;
-
     for (const b of this.bulbMeshes) {
       const wave = 0.5 + 0.5 * Math.sin(t * 7 - b.idx * 0.7);
       b.mat.color.setHSL(0.9 + wave * 0.08, 0.9, 0.55 + wave * 0.42);
@@ -698,7 +747,7 @@ export class Runway3D {
     if (this.discoBall) this.discoBall.rotation.y = t * 0.9;
 
     for (const fl of this.flashLights) {
-      if (fl.intensity > 0.1) fl.intensity *= 0.82;
+      if (fl.intensity > 0.1) fl.intensity *= Math.exp(-12 * dt);
       else fl.intensity = 0;
     }
 
@@ -707,18 +756,21 @@ export class Runway3D {
       if (!r.mesh.visible) continue;
       r.age += dt;
       const prog = r.age / 0.6;
-      if (prog >= 1) { r.mesh.visible = false; continue; }
+      if (prog >= 1) {
+        r.mesh.visible = false;
+        continue;
+      }
       r.mesh.scale.setScalar(0.55 + prog * 1.45);
       r.mat.opacity = (1 - prog) * 0.85;
     }
 
     for (const c of this.confetti) {
       if (!c.mesh.visible) continue;
-      c.mesh.position.x += c.vx + Math.sin(t * 3 + c.mesh.position.y) * 0.015;
-      c.mesh.position.y += c.vy;
-      c.mesh.position.z += c.vz;
-      c.mesh.rotation.x += c.rx;
-      c.mesh.rotation.y += c.ry;
+      c.mesh.position.x += dt * (c.vx + Math.sin(t * 3 + c.mesh.position.y) * 0.62);
+      c.mesh.position.y += c.vy * dt;
+      c.mesh.position.z += c.vz * dt;
+      c.mesh.rotation.x += c.rx * dt * 52;
+      c.mesh.rotation.y += c.ry * dt * 52;
       if (c.mesh.position.y < -0.5) c.mesh.visible = false;
     }
 
@@ -738,168 +790,126 @@ export class Runway3D {
     for (const ep of this.emoteParticles) {
       if (!ep.sprite.visible) continue;
       ep.age += dt;
-      if (ep.age >= 1.35) { ep.sprite.visible = false; continue; }
+      const life = ep.rain ? 3.1 : 1.35;
+      if (ep.age >= life) {
+        ep.sprite.visible = false;
+        continue;
+      }
       ep.sprite.position.x += ep.vx * dt;
       ep.sprite.position.y += ep.vy * dt;
       ep.sprite.position.z += ep.vz * dt;
-      ep.sprite.material.opacity = Math.max(0, 1 - ep.age / 1.35);
+      ep.sprite.material.rotation = Math.sin(ep.age * 5) * 0.24;
+      ep.sprite.material.opacity = Math.min(1, 3 * (1 - ep.age / life));
     }
 
-    const pElapsed = (now - this.phaseStart) * this.speedScale;
-    const p = Math.min(1, Math.max(0, pElapsed / Math.max(1, this.phaseDur)));
-
-    if (this.phase === "enter" || this.phase === "loop") {
-      const cycleP = this.phase === "loop" ? ((this.simTime * 0.24) % 1.0) : p;
-      const ease = cycleP < 0.5 ? 2 * cycleP * cycleP : 1 - Math.pow(-2 * cycleP + 2, 2) / 2;
-      const z = this.phase === "loop" ? (-9.5 + cycleP * 14.0) : (-11.2 + ease * 15.2);
-
-      // Advance articulated leg walk cycle + Rust WASM bouncy hair/gown/wing spring physics!
-      this.walkCycle += dt * 7.8;
-      const impX = -Math.cos(this.walkCycle) * 1.65;
-      const impY = Math.sin(this.walkCycle * 2.0) * 1.45;
-      stepWasmPhysics(dt, impX, impY, 0.75, t);
-      if (this.currentLook) {
-        compositeDoll(this.sourceCanvas, this.currentLook, 0, {
-          includePet: false,
-          usePhysics: true,
-          includeFingerPaint: this.isZoeyPerformer
-        });
+    this.walkTime += dt;
+    this.turnTime = Math.max(0, this.turnTime - dt);
+    this.petTime = Math.max(0, this.petTime - dt);
+    this.cheerTime = Math.max(0, this.cheerTime - dt);
+    const previous = this.emoteTime;
+    this.emoteTime = Math.max(0, this.emoteTime - dt);
+    const release = 0.56 * GESTURE_SECONDS;
+    if (this.emoteKind === "kiss" && previous > release && this.emoteTime <= release)
+      this.emit(this.heartTex);
+    if (!this.emoteTime && this.nextEmote) this.beginGesture(this.nextEmote);
+    const turn = this.turnTime > 0 ? 1 - this.turnTime / 1.65 : 0;
+    const trick = this.petTime > 0 ? 1 - this.petTime / 1.05 : 0;
+    const progress = this.emoteTime ? 1 - this.emoteTime / GESTURE_SECONDS : 0;
+    const cheer = this.cheerSide * Math.sin((Math.PI * this.cheerTime) / 1.12) ** 2;
+    const performer = this.performer;
+    const beats = this.beats;
+    if (!this.turnTime) {
+      if (this.phase === "enter") {
+        this.beats = Math.min(WALK_STEPS, beats + dt / stepSeconds());
+        if (this.beats >= WALK_STEPS) {
+          this.phase = "pose";
+          this.onPose?.();
+          this.burstConfetti();
+          this.triggerFlash();
+          applause(1.2);
+        }
+      } else if (this.phase === "pose") {
+        this.poseTime += dt;
+        if (this.poseTime >= 1.6 && this.poseTime - dt < 1.6) this.triggerFlash();
       }
-      this.renderWalkFrame(this.walkCycle, 1.0);
+    }
+    const travel = this.beats / WALK_STEPS;
+    const portrait =
+      smooth(this.poseTime, 0.44, 1.35) *
+      (1 - smooth(this.poseTime, 1.8, 2.48)) *
+      (this.turnTime || this.petTime || this.emoteTime ? 0 : 1);
+    const frame = performer.step(
+      {
+        beats: this.beats,
+        turn,
+        poseTime: this.poseTime,
+        gesture: this.emoteKind,
+        progress,
+        trick,
+        cheer,
+        time: this.walkTime,
+        reduced: this.reduceMotion.matches
+      },
+      dt
+    );
+    this.heart.visible = this.emoteKind === "heart" && progress > 0.15 && progress < 0.82;
+    if (this.heart.visible) {
+      const size = smooth(progress, 0.15, 0.29) * (1 - smooth(progress, 0.66, 0.82));
+      const pulse = this.reduceMotion.matches ? 0 : 0.04 * Math.cos(progress * TAU * 4);
+      this.heart.scale.setScalar((0.44 + pulse) * size);
+      this.heart.position.copy(frame.shoulder).addScaledVector(this.camera.up, -0.035);
+      this.heart.position.z += 0.51;
+    }
+    this.applyCamera(frame.root.z, travel, portrait, turn, dt);
+    this.keyLight.target.position.set(frame.root.x, 2, frame.root.z);
 
-      // Detect exact foot-plant moment to trigger catwalk floor sparkle ring right under shoe!
-      const sign = Math.sin(this.walkCycle) >= 0 ? 1 : -1;
-      if (sign !== this.lastStepSign) {
-        this.lastStepSign = sign;
-        this.spawnStepRing(sign > 0 ? 0.42 : -0.42, z);
-      }
-
-      // Grounded position: y = 0.0 (NEVER floats off the catwalk!)
-      this.performerGroup.position.set(0, 0, z);
-      this.performerGroup.rotation.set(0, 0, 0);
-      this.performerGroup.scale.setScalar(1);
-
-      this.applyCamera(z, [Math.sin(t * 0.7) * 1.4, 2.55, 11.4 - ease * 1.1], [0, 2.1, Math.max(-2, z - 0.8)]);
-      this.keyLight.target.position.set(0, 2.0, z);
-    } else if (this.phase === "pose") {
-      // Smoothly settle legs to confident standing pose while spinning 360° with centrifugal hair/gown flare!
-      const spinWhip = p < 0.55 ? Math.sin((p / 0.55) * Math.PI * 2.0) * 3.2 : 0.0;
-      stepWasmPhysics(dt, spinWhip, -Math.abs(spinWhip) * 0.35, 0.5, t);
-      if (this.currentLook) {
-        compositeDoll(this.sourceCanvas, this.currentLook, 0, {
-          includePet: false,
-          usePhysics: true,
-          includeFingerPaint: this.isZoeyPerformer
-        });
-      }
-      this.renderWalkFrame(0, 0);
-      if (this.leftShadow && this.rightShadow) {
-        this.leftShadow.position.set(-0.42, 0.015, 0);
-        this.rightShadow.position.set(0.42, 0.015, 0);
-        this.leftShadowMat.opacity = 0.46;
-        this.rightShadowMat.opacity = 0.46;
-      }
-
-      let rotY = 0, rotZ = 0, scale = 1;
-      if (p < 0.55) {
-        const sp = p / 0.55;
-        rotY = (1 - Math.pow(1 - sp, 3)) * Math.PI * 2;
-        scale = 1 + Math.sin(sp * Math.PI) * 0.05;
+    if (Math.floor(beats) !== Math.floor(this.beats)) {
+      const foot = frame.legs[Math.floor(this.beats) % 2].foot;
+      this.spawnStepRing(foot.x, frame.root.z + foot.z);
+      if ([2, 6, 9].includes(Math.floor(this.beats))) this.triggerFlash();
+    }
+    // Finish on the hero shot. Wait for an in-flight action, never for an
+    // unrelated wall-clock timeout left behind by a previous show.
+    if (this.poseTime >= 3.15 && !this.turnTime && !this.petTime && !this.emoteTime) {
+      if (this.repeat) {
+        this.beginWalk();
       } else {
-        const hp = (p - 0.55) / 0.45;
-        rotZ = Math.sin(hp * Math.PI) * -0.06;
-        scale = 1 + Math.sin(hp * Math.PI) * 0.04;
+        this.phase = "done";
+        this.complete?.(true);
+        this.complete = null;
       }
-      // Keep shoes planted at y = 0.0 during the twirl!
-      this.performerGroup.position.set(0, 0, 4.0);
-      this.performerGroup.rotation.set(0, rotY, rotZ);
-      this.performerGroup.scale.setScalar(scale);
-
-      const camZoom = Math.sin(p * Math.PI);
-      this.applyCamera(4.0, [Math.sin(p * Math.PI * 1.5) * 0.8, 2.4, 10.6 - camZoom * 0.8], [0, 2.3, 4.0]);
-      this.keyLight.target.position.set(0, 2.2, 4.0);
-    } else if (this.phase === "exit") {
-      const ease = p * p * (3 - 2 * p);
-      const z = 4.0 - ease * 15.2;
-      this.walkCycle += dt * 7.8;
-      stepWasmPhysics(dt, Math.cos(this.walkCycle) * 1.5, Math.sin(this.walkCycle * 2.0) * 1.35, 0.65, t);
-      if (this.currentLook) {
-        compositeDoll(this.sourceCanvas, this.currentLook, 0, {
-          includePet: false,
-          usePhysics: true,
-          includeFingerPaint: this.isZoeyPerformer
-        });
-      }
-      this.renderWalkFrame(this.walkCycle, 1.0);
-      this.performerGroup.position.set(0, 0, z);
-      this.performerGroup.rotation.set(0, 0, 0);
-      this.performerGroup.scale.setScalar(1);
-      this.applyCamera(z, [0, 2.6 + ease * 0.4, 10.6 + ease * 1.0], [0, 2.1, z]);
     }
   }
 
-  // Interactive Continuous Preview Mode for Derek's Test Panel!
-  startLoopWalk(look) {
-    this.setPerformerLook(look);
-    this.performerGroup.visible = true;
-    this.phase = "loop";
-    this.phaseStart = performance.now();
-    this.startLoop();
-  }
-
-  triggerPreviewTwirl() {
-    triggerPhysicsJolt(14.0, -4.5, 65);
-    this.phase = "pose";
-    this.phaseStart = performance.now();
-    this.phaseDur = 2100;
-    this.burstConfetti();
-    applause(1.2);
-    setTimeout(() => {
-      if (this.running && this.phase === "pose") {
-        this.phase = "loop";
-      }
-    }, 2200);
-  }
-
-  async walkPerformer(look, isZoey, onPose) {
-    this.setPerformerLook(look, isZoey);
-    this.performerGroup.visible = true;
-    this.startLoop();
-    startRunwayMusic();
-
-    const flashTimers = [];
-    for (let i = 0; i < 6; i++) {
-      flashTimers.push(setTimeout(() => this.triggerFlash(), 550 + i * 520 + Math.random() * 220));
-    }
-
-    // Phase 1: Grounded articulated walk down catwalk
+  beginWalk() {
+    this.resetActions();
+    this.performer.resetMotion();
+    this.beats = 0;
+    this.poseTime = 0;
     this.phase = "enter";
-    this.phaseStart = performance.now();
-    this.phaseDur = 3600;
-    await new Promise(r => setTimeout(r, 3600 / this.speedScale));
-    if (!this.running) { flashTimers.forEach(clearTimeout); return; }
+    this.detail = 0;
+  }
 
-    // Phase 2: Grounded 360° Twirl + Pose + Confetti
-    this.phase = "pose";
-    this.phaseStart = performance.now();
-    this.phaseDur = 2100;
-    applause(1.7);
-    this.triggerFlash();
-    setTimeout(() => this.triggerFlash(), 450);
-    setTimeout(() => this.triggerFlash(), 900);
-    if (isZoey) this.burstConfetti();
-    if (onPose) onPose();
-    await new Promise(r => setTimeout(r, 2100 / this.speedScale));
-    if (!this.running) { flashTimers.forEach(clearTimeout); return; }
+  startLoopWalk(look) {
+    this.complete?.(false);
+    this.complete = null;
+    this.onPose = null;
+    this.repeat = true;
+    this.setPerformerLook(look);
+    this.beginWalk();
+    this.startLoop();
+  }
 
-    // Phase 3: Grounded walk exit
-    this.phase = "exit";
-    this.phaseStart = performance.now();
-    this.phaseDur = 2200;
-    await new Promise(r => setTimeout(r, 2200 / this.speedScale));
-
-    flashTimers.forEach(clearTimeout);
-    this.performerGroup.visible = false;
-    this.phase = "idle";
+  walkPerformer(look, isPlayer, onPose) {
+    this.complete?.(false);
+    this.repeat = false;
+    this.onPose = onPose;
+    this.setPerformerLook(look, isPlayer);
+    this.beginWalk();
+    startRunwayMusic();
+    this.startLoop();
+    return new Promise((resolve) => {
+      this.complete = resolve;
+    });
   }
 }

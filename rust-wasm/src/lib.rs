@@ -1,5 +1,5 @@
 #![allow(static_mut_refs)]
-//! Zoey's Runway — Pure Rust WebAssembly Engine (`wasm32-unknown-unknown`)
+//! Zoey’s Sparkle Studio — Pure Rust WebAssembly Engine (`wasm32-unknown-unknown`)
 //!
 //! Contains TWO real-time 60fps engines with zero external dependencies and zero-copy shared memory:
 //! 1. **2D Verlet Spring-Mesh Physics Solver**: Deforms a 17x25 grid (768 triangles) for bouncy
@@ -200,11 +200,11 @@ pub extern "C" fn init_engine() {
                 let mut lip_w = 0.0f32;
                 let nx = (fx - 417.5) / 41.0;
                 if nx.abs() < 1.08 && fy > 462.0 && fy < 509.0 {
-                    let smile_y = 472.0 + (1.0 - nx * nx).max(0.0) * 19.0;
-                    // Cupid's bow dip at x=417.5
-                    let bow = (1.0 - (nx * 2.4).abs().min(1.0)) * 3.5;
-                    let top_y = smile_y - (11.5 * (1.0 - nx * nx * 0.85).max(0.0)) + bow;
-                    let bot_y = smile_y + (12.5 * (1.0 - nx * nx).max(0.0));
+                    // Follow the original smile at both corners. The natural crease
+                    // remains visible through the pigment via lip_line_keep.
+                    let bow = (1.0 - (nx * 2.4).abs().min(1.0)) * 6.0;
+                    let top_y = 469.5 + bow + 2.0 * nx * nx;
+                    let bot_y = 472.0 + 31.0 * (1.0 - nx * nx).max(0.0).sqrt();
                     let in_x = smoothstep(1.06, 0.86, nx.abs());
                     let in_top = smoothstep(top_y - 3.0, top_y + 2.5, fy);
                     let in_bot = smoothstep(bot_y + 3.5, bot_y - 2.5, fy);
@@ -220,23 +220,23 @@ pub extern "C" fn init_engine() {
                 }
 
                 // 2. EYESHADOW MASK (generous upper-lid & winged temple region, strictly outside eyeball & below hair!)
-                let lid_l = (((fx - 324.0) / 56.0).powi(2) + ((fy - 386.0) / 30.0).powi(2)).sqrt();
-                let lid_r = (((fx - 511.0) / 56.0).powi(2) + ((fy - 386.0) / 30.0).powi(2)).sqrt();
-                let in_lid = smoothstep(1.08, 0.65, lid_l.min(lid_r))
-                    * outside_eyes
-                    * line_keep
-                    * smoothstep(350.0, 362.0, fy)
-                    * smoothstep(426.0, 404.0, fy);
+                let u = (fx - 417.5).abs() - 86.5;
+                let crease = 382.0 + 0.015 * u * u - 0.16 * u;
+                let in_lid = smoothstep(55.0, 23.0, (u - 6.0).abs())
+                    * smoothstep(24.0, 6.0, (fy - crease).abs())
+                    * outside_eyes * line_keep
+                    * smoothstep(357.0, 372.0, fy)
+                    * smoothstep(417.0, 396.0, fy);
                 MASK_EYES[p] = (clampf(in_lid, 0.0, 1.0) * 255.0) as u8;
 
                 // 3. CHEEKS & BLUSH MASK (cheek apples + nose bridge sun-blush, strictly skin & outside eyes/mouth!)
-                let ch_l = (((fx - 296.0) / 66.0).powi(2) + ((fy - 476.0) / 46.0).powi(2)).sqrt();
-                let ch_r = (((fx - 539.0) / 66.0).powi(2) + ((fy - 476.0) / 46.0).powi(2)).sqrt();
-                let nose_b = (((fx - 417.5) / 58.0).powi(2) + ((fy - 462.0) / 24.0).powi(2)).sqrt();
-                let in_cheek = smoothstep(1.05, 0.68, ch_l.min(ch_r).min(nose_b))
-                    * outside_eyes
-                    * line_keep
-                    * (1.0 - lip_w);
+                let dx = (fx - 417.5).abs() - 109.0;
+                let dy = fy - 472.0;
+                let cheek = ((0.94 * dx - 0.34 * dy) / 73.0).powi(2)
+                    + ((0.34 * dx + 0.94 * dy) / 44.0).powi(2);
+                let bridge = ((fx - 417.5) / 48.0).powi(2) + ((fy - 453.0) / 25.0).powi(2);
+                let in_cheek = smoothstep(1.0, 0.0, cheek).max(0.3 * smoothstep(1.0, 0.0, bridge))
+                    * outside_eyes * line_keep * (1.0 - lip_w);
                 MASK_CHEEKS[p] = (clampf(in_cheek, 0.0, 1.0) * 255.0) as u8;
 
                 // 4. FULL FACE-PAINT MASK (entire face skin above neck y < 562, outside eyeballs!)
@@ -301,7 +301,8 @@ pub extern "C" fn paint_stroke(
     brush_mode: u8,
     is_rainbow: u8,
     seed: u32,
-) {
+) -> bool {
+    let mut changed = false;
     let dx = x1 - x0;
     let dy = y1 - y0;
     let seg_len = (dx * dx + dy * dy).sqrt();
@@ -311,8 +312,9 @@ pub extern "C" fn paint_stroke(
     let inv_r2 = 1.0 / (rad * rad);
 
     unsafe {
-        for s in 0..=steps {
-            let t = if steps == 0 { 0.0 } else { (s as f32) / (steps as f32) };
+        // Each move continues from the previous dab without painting it twice.
+        for s in 1..=steps {
+            let t = (s as f32) / (steps as f32);
             let cx = x0 + dx * t;
             let cy = y0 + dy * t;
 
@@ -365,6 +367,8 @@ pub extern "C" fn paint_stroke(
                         // Magic Eraser
                         let erase = clampf(falloff * strength * 0.65, 0.0, 1.0);
                         let cur_a = PAINT_RGBA[b_idx + 3] as f32;
+                        if cur_a == 0.0 { continue; }
+                        changed = true;
                         PAINT_RGBA[b_idx + 3] = (cur_a * (1.0 - erase)) as u8;
                         if PAINT_RGBA[b_idx + 3] < 3 {
                             PAINT_RGBA[b_idx] = 0;
@@ -393,24 +397,33 @@ pub extern "C" fn paint_stroke(
                         }
                     }
 
-                    let max_zone_alpha = 235.0 * mask_f;
+                    let opacity = match zone {
+                        ZONE_CHEEKS => 165.0,
+                        ZONE_EYES => 217.0,
+                        _ => 242.0,
+                    };
+                    let max_zone_alpha = opacity * mask_f;
                     let dst_a = PAINT_RGBA[b_idx + 3] as f32;
-                    let new_a = (dst_a + (max_zone_alpha - dst_a) * dab_alpha).min(max_zone_alpha);
-
-                    if new_a > 0.5 {
-                        let color_mix = if dst_a < 2.0 { 1.0 } else { clampf(dab_alpha * 1.6, 0.08, 1.0) };
-                        let dr = PAINT_RGBA[b_idx] as f32;
-                        let dg = PAINT_RGBA[b_idx + 1] as f32;
-                        let db = PAINT_RGBA[b_idx + 2] as f32;
-                        PAINT_RGBA[b_idx] = (dr + (sr - dr) * color_mix) as u8;
-                        PAINT_RGBA[b_idx + 1] = (dg + (sg - dg) * color_mix) as u8;
-                        PAINT_RGBA[b_idx + 2] = (db + (sb - db) * color_mix) as u8;
-                        PAINT_RGBA[b_idx + 3] = new_a as u8;
+                    // A softer brush can tint a stronger layer but must never
+                    // reduce its coverage. Only the eraser can remove pigment.
+                    let new_a = dst_a + (max_zone_alpha - dst_a).max(0.0) * dab_alpha;
+                    if new_a < 0.5 { continue; }
+                    let mix = if dst_a < 1.0 { 1.0 } else { (dab_alpha * 1.6).min(1.0) };
+                    for (channel, source) in [sr, sg, sb].iter().enumerate() {
+                        let pixel = &mut PAINT_RGBA[b_idx + channel];
+                        let old = *pixel as f32;
+                        let value = (old + (source - old) * mix).round() as u8;
+                        changed |= value != *pixel;
+                        *pixel = value;
                     }
+                    let alpha = new_a.round() as u8;
+                    changed |= alpha != PAINT_RGBA[b_idx + 3];
+                    PAINT_RGBA[b_idx + 3] = alpha;
                 }
             }
         }
     }
+    changed
 }
 
 // ---------- ENGINE #1: 2D VERLET SPRING-MESH PHYSICS SOLVER ----------

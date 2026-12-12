@@ -1,6 +1,23 @@
-// Zoey's Runway v3 — Magazine Cover PNG Exporter, Animated Video Highlight Reel Recorder & iOS Photos Bridge
-import { DOLL_W, DOLL_H, compositeDoll } from "./dollEngine.js";
-import { cameraShutter, fanfare } from "./audio.js?v=5";
+// Zoey’s Sparkle Studio v3 — Magazine Cover PNG Exporter, Animated Video Highlight Reel Recorder & iOS Photos Bridge
+import { DOLL_W, DOLL_H, compositeDoll } from "./dollEngine.js?v=9";
+import { cameraShutter, fanfare } from "./audio.js?v=9";
+
+const filePrefix = "zoeys-sparkle-studio";
+
+// Reuse the same embedded artwork in the offline game and in exported keepsakes.
+function drawStudioLogo(ctx, cx, top, width) {
+  const mark = document.getElementById("studioLogo");
+  if (mark?.naturalWidth) {
+    ctx.drawImage(mark, cx - width / 2, top, width, width * 224 / 400);
+  } else {
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "900 " + width / 8 + "px system-ui, sans-serif";
+    ctx.fillStyle = "#bd1b62";
+    ctx.fillText("Zoey’s Sparkle Studio", cx, top + width / 3, width);
+    ctx.restore();
+  }
+}
 
 function drawMagazineCoverToCanvas(ctx, W, H, dollCanvas, meta) {
   // Glossy editorial pink-pearl gradient background
@@ -26,29 +43,22 @@ function drawMagazineCoverToCanvas(ctx, W, H, dollCanvas, meta) {
   }
   ctx.restore();
 
-  // Masthead: SUPERSTAR
-  const headGrad = ctx.createLinearGradient(120, 40, W - 120, 140);
-  headGrad.addColorStop(0, "#ff2d95");
-  headGrad.addColorStop(0.5, "#c13cff");
-  headGrad.addColorStop(1, "#8338ec");
-  ctx.fillStyle = headGrad;
-  ctx.font = "900 112px 'Arial Rounded MT Bold', system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("SUPERSTAR", W / 2, 132);
+  drawStudioLogo(ctx, W / 2, 18, 360);
 
   // Subhead
   ctx.fillStyle = "#7209b7";
   ctx.font = "700 28px 'Arial Rounded MT Bold', system-ui, sans-serif";
-  ctx.fillText((meta.edition || "SUPERSTAR ISSUE").toUpperCase(), W / 2, 174);
+  ctx.fillText((meta.edition || "SUPERSTAR ISSUE").toUpperCase(), W / 2, 245, W - 90);
 
   // Zoey Doll centered cleanly
-  const targetH = H * 0.72;
+  const targetH = H * 0.69;
   const targetW = targetH * (DOLL_W / DOLL_H);
   ctx.save();
   ctx.shadowColor = "rgba(131,56,236,0.25)";
   ctx.shadowBlur = 24;
   ctx.shadowOffsetY = 12;
-  ctx.drawImage(dollCanvas, (W - targetW) / 2, 178, targetW, targetH);
+  ctx.drawImage(dollCanvas, (W - targetW) / 2, 223, targetW, targetH);
   ctx.restore();
 
   // Editorial Cover Callout Badges
@@ -81,7 +91,7 @@ function drawMagazineCoverToCanvas(ctx, W, H, dollCanvas, meta) {
   // Bottom Tagline
   ctx.fillStyle = "#5a189a";
   ctx.font = "700 30px 'Arial Rounded MT Bold', system-ui, sans-serif";
-  ctx.fillText(meta.tagline || "Fashion Champion!", W / 2, H - 46);
+  ctx.fillText(meta.tagline || "Fashion Champion!", W / 2, H - 46, W - 70);
 
   // Decorative glossy border
   ctx.strokeStyle = "#ffffff";
@@ -140,10 +150,13 @@ export function renderPhotoBoothCanvas(targetCanvas, look, frameId, starName) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(28, H - 122, W - 56, 94);
 
-  ctx.fillStyle = frame.border;
-  ctx.font = "900 44px 'Arial Rounded MT Bold', system-ui, sans-serif";
+  ctx.fillStyle = "#722482";
+  ctx.font = "900 41px 'Arial Rounded MT Bold', system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText((starName || "Zoey") + "'s Superstar Snap!", W / 2, H - 62);
+  ctx.fillText((starName || "Zoey") + "’s look", W / 2, H - 78);
+  ctx.font = "800 26px 'Arial Rounded MT Bold', system-ui, sans-serif";
+  ctx.fillStyle = "#ac205d";
+  ctx.fillText("Zoey’s Sparkle Studio", W / 2, H - 44);
 
   // Cute corner stickers
   ctx.font = "54px serif";
@@ -166,7 +179,7 @@ export function downloadPhotoBoothPNG(look, frameId, starName) {
   }
   const a = document.createElement("a");
   a.href = dataUrl;
-  a.download = `${(starName || "zoey").toLowerCase()}-photobooth-${Date.now()}.png`;
+  a.download = `${filePrefix}-${(starName || "zoey").toLowerCase()}-photo-${Date.now()}.png`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -195,7 +208,7 @@ export function exportMagazineCoverPNG(look, meta) {
 
   const a = document.createElement("a");
   a.href = dataUrl;
-  a.download = `zoey-superstar-${Date.now()}.png`;
+  a.download = `${filePrefix}-cover-${Date.now()}.png`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -227,11 +240,11 @@ export async function exportRunwayHighlightVideo(look, meta, onStatus) {
 
   const done = new Promise(resolve => {
     rec.onstop = () => {
-      const blob = new Blob(chunks, { type: mime || "video/webm" });
+      const blob = new Blob(chunks, { type: rec.mimeType || mime || "video/webm" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `zoey-runway-reel-${Date.now()}.webm`;
+      a.download = `${filePrefix}-reel-${Date.now()}.${blob.type.includes("mp4") ? "mp4" : "webm"}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -268,13 +281,11 @@ export async function exportRunwayHighlightVideo(look, meta, onStatus) {
       ctx.translate(W / 2, H / 2);
       const sc = 0.75 + 0.25 * Math.sin(t * Math.PI * 0.5);
       ctx.scale(sc, sc);
-      ctx.fillStyle = "#ffd60a";
-      ctx.font = "900 64px 'Arial Rounded MT Bold', system-ui, sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("ZOEY'S RUNWAY", 0, -24);
+      drawStudioLogo(ctx, 0, -206, 580);
       ctx.fillStyle = "#ffffff";
       ctx.font = "700 32px 'Arial Rounded MT Bold', system-ui, sans-serif";
-      ctx.fillText(meta.tagline || "Superstar Edition", 0, 34);
+      ctx.fillText(meta.tagline || "Superstar Edition", 0, 178, W - 80);
       ctx.restore();
     } else if (p < 0.65) {
       // Scene 2: Sparkling Twirl Showcase

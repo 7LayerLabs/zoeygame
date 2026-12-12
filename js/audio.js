@@ -1,4 +1,5 @@
-// Zoey's Runway v4 — Studio Neural Multi-Voice Player, Web Audio Synthesizer, Runway Beat Engine & SFX
+// Zoey’s Sparkle Studio v4 — Studio Neural Multi-Voice Player, Web Audio Synthesizer, Runway Beat Engine & SFX
+import { mediaURL } from "./media.js";
 
 let AC = null;
 let MUTED = false;
@@ -207,6 +208,10 @@ export function wheelTick() {
   } catch (_) {}
 }
 
+const TICK_MS = { pop: 235, fairy: 215, rock: 195, disco: 210 };
+const tickMs = () => TICK_MS[currentTrack] || TICK_MS.pop;
+export function stepSeconds() { return 2 * tickMs() / 1000; }
+
 // Upbeat 4-Track Runway DJ Groove Loop!
 export function startRunwayMusic() {
   stopRunwayMusic();
@@ -215,25 +220,21 @@ export function startRunwayMusic() {
 
   const tracks = {
     pop: {
-      tempo: 235,
       wave: "triangle",
       bass: [130.81, 130.81, 164.81, 196.0, 174.61, 174.61, 196.0, 220.0],
       lead: [523.25, 659.25, 783.99, 659.25, 698.46, 880.0, 783.99, 1046.5]
     },
     fairy: {
-      tempo: 215,
       wave: "sine",
       bass: [196.0, 246.94, 293.66, 246.94, 261.63, 329.63, 392.0, 329.63],
       lead: [1046.5, 1318.5, 1568.0, 2093.0, 1568.0, 1318.5, 1174.66, 1568.0]
     },
     rock: {
-      tempo: 195,
       wave: "sawtooth",
       bass: [110.0, 110.0, 130.81, 146.83, 110.0, 110.0, 164.81, 146.83],
       lead: [440.0, 523.25, 659.25, 587.33, 440.0, 659.25, 783.99, 880.0]
     },
     disco: {
-      tempo: 210,
       wave: "triangle",
       bass: [146.83, 293.66, 146.83, 293.66, 174.61, 349.23, 196.0, 392.0],
       lead: [587.33, 880.0, 783.99, 659.25, 587.33, 783.99, 880.0, 1174.66]
@@ -295,7 +296,7 @@ export function startRunwayMusic() {
     beatStep++;
   };
   tick();
-  beatInterval = setInterval(tick, tr.tempo);
+  beatInterval = setInterval(tick, tickMs());
 }
 
 export function stopRunwayMusic() {
@@ -306,9 +307,13 @@ export function stopRunwayMusic() {
 }
 
 // ---------- Studio Neural Multi-Voice Player (Zero Robotic Browser TTS!) ----------
+function clipURL(key) {
+  return mediaURL("audio/vo/" + key + ".mp3" + (key === "welcome_title" ? "?v=9" : ""));
+}
+
 export function prefetchVoice(key) {
   if (!key || voBufferCache.has(key) || voRawCache.has(key)) return;
-  const p = fetch("audio/vo/" + key + ".mp3")
+  const p = fetch(clipURL(key))
     .then(r => (r.ok ? r.arrayBuffer() : null))
     .catch(() => null);
   voRawCache.set(key, p);
@@ -321,7 +326,7 @@ async function loadVoiceBuffer(key) {
   try {
     let rawPromise = voRawCache.get(key);
     if (!rawPromise) {
-      rawPromise = fetch("audio/vo/" + key + ".mp3")
+      rawPromise = fetch(clipURL(key))
         .then(r => (r.ok ? r.arrayBuffer() : null))
         .catch(() => null);
       voRawCache.set(key, rawPromise);
@@ -388,7 +393,7 @@ async function playSingleClip(key, token) {
         voFallbackEl = new Audio();
         voFallbackEl.playsInline = true;
       }
-      voFallbackEl.src = "audio/vo/" + key + ".mp3";
+      voFallbackEl.src = clipURL(key);
       voiceActive = true;
       const done = () => {
         voFallbackEl.onended = null;

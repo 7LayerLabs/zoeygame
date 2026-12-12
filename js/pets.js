@@ -1,8 +1,10 @@
-// Zoey's Runway v4 — 6 Adorable Chibi-Outlined Pet Sidekicks!
+// Zoey’s Sparkle Studio v4 — 6 Adorable Chibi-Outlined Pet Sidekicks!
 // Grounded precisely at FOOT_SOLE_Y = 1094 beside the model's right foot (cx = 715),
 // with optional hopOffset (0..1) so the pet bounds happily down the 3D runway!
 
-export function drawPet(ctx, petId, hopPhase = 0) {
+import { petBow } from "./prints.js?v=9";
+
+export function drawPet(ctx, petId, hopPhase = 0, look = null) {
   if (!petId || petId === "none") return;
   const hop = Math.abs(Math.sin(hopPhase)) * 22;
   const tilt = Math.sin(hopPhase) * 0.08;
@@ -19,6 +21,7 @@ export function drawPet(ctx, petId, hopPhase = 0) {
   else if (petId === "bunny") drawBunny(ctx);
   else if (petId === "fox") drawFox(ctx);
   else if (petId === "dragon") drawDragon(ctx);
+  petBow(ctx,look);
 
   ctx.restore();
 }

@@ -1,14 +1,16 @@
-// Zoey's Runway v3 — Precision WebGL + High-DPI Canvas Doll & Realistic Makeup Engine
+// Zoey’s Sparkle Studio v3 — Precision WebGL + High-DPI Canvas Doll & Realistic Makeup Engine
+import { mediaURL } from "./media.js";
 // Uses cleaned doll_opt/*.png (3.3 MB total) + exact measured facial & fingertip landmarks on body.png (832x1248).
 
+import { stamp, printTile } from "./prints.js?v=9";
 import { getPatternCanvas } from "./patterns.js";
-import { renderBackAccessories, renderFrontAccessories } from "./accessories.js";
-import { drawPet } from "./pets.js";
+import { renderBackAccessories, renderFrontAccessories } from "./accessories.js?v=7";
+import { drawPet } from "./pets.js?v=9";
 import {
   loadZoeyWasm, initWasmMasksFromBody,
   hasFingerPaint, getFingerPaintCanvas,
   renderDeformedLayer, MESH_KINDS
-} from "./wasmBridge.js";
+} from "./wasmBridge.js?v=6";
 
 export const DOLL_W = 832;
 export const DOLL_H = 1248;
@@ -133,32 +135,13 @@ function initGPU() {
       );
     }
 
-    // Anatomical curved upper-eyelid eyeshadow field for one eye
-    float eyeShadowMask(vec2 px, vec2 eyeCenter, float sideSign) {
-      // sideSign: -1.0 for left eye (outer toward left), +1.0 for right eye (outer toward right)
-      vec2 d = px - eyeCenter;
-      // Only above eye equator, extending softly into outer wing
-      float outerShift = sideSign * 6.0;
-      // Elliptical normalized distance from eye boundary
-      vec2 eNorm = d / vec2(32.0, 27.5);
-      float eyeDist = length(eNorm);
-
-      // Crescent center slightly above & outward from eyeball
-      vec2 lidVec = (px - vec2(eyeCenter.x + outerShift, eyeCenter.y - 25.0)) / vec2(43.0, 22.0);
-      // Slight upward wing tilt toward outer corner
-      float wingLift = clamp(d.x * sideSign / 42.0, -0.5, 1.2) * 0.26;
-      lidVec.y += wingLift;
-      float lidDist = length(lidVec);
-
-      // Soft envelope between eye upper edge (eyeDist > 0.96) and below brow (px.y > 362)
-      float outsideEye = smoothstep(0.92, 1.06, eyeDist);
-      float belowBrow  = smoothstep(362.0, 376.0, px.y);
-      float aboveMid   = smoothstep(412.0, 392.0, px.y);
-      float shape      = smoothstep(1.02, 0.12, lidDist);
-
-      // Slightly deeper pigment right along the crease/lash arch
-      float lashBoost = smoothstep(1.55, 1.02, eyeDist);
-      return clamp(shape * outsideEye * belowBrow * aboveMid * (0.68 + 0.45 * lashBoost), 0.0, 1.0);
+    // Color follows the lash arch and feathers out below the brow.
+    float lidMask(vec2 px) {
+      vec2 p = vec2(abs(px.x - 417.5) - 86.5, px.y);
+      float crease = 382.0 + 0.015 * p.x * p.x - 0.16 * p.x;
+      return (1.0 - smoothstep(4.0, 23.0, abs(p.y - crease))) *
+             (1.0 - smoothstep(23.0, 54.0, abs(p.x - 6.0))) *
+             smoothstep(360.0, 375.0, p.y) * (1.0 - smoothstep(399.0, 416.0, p.y));
     }
 
     void main() {
@@ -177,12 +160,13 @@ function initGPU() {
         vec3 col = c.rgb;
 
         if (isSkin) {
-          // Neutralize built-in pink cheek spots when computing base skin luminance so blush color is true
-          vec2 bL0 = (px - vec2(295.0, 481.0)) / vec2(45.0, 34.0);
-          vec2 bR0 = (px - vec2(540.0, 481.0)) / vec2(45.0, 34.0);
-          float inBuiltBlush = smoothstep(1.05, 0.35, min(length(bL0), length(bR0)));
-          float skinLum = mix(lum, max(lum, 0.81), inBuiltBlush * 0.65);
-          col = clamp(tint * (skinLum / 0.82), 0.0, 1.0);
+          // Restore the base skin under the two printed peach ovals first.
+          vec2 cheek = vec2(abs(px.x - 417.5) - 112.5, px.y - 470.0);
+          float disc = 1.0 - smoothstep(1.02, 1.19, length(cheek / vec2(34.0, 22.5)));
+          col = clamp(tint * (mix(lum, .833, disc) / .83), 0.0, 1.0);
+          vec2 face = (px - vec2(417.5, 402.0)) / vec2(177.0, 185.0);
+          float shade = smoothstep(.44, 1.1, length(face)) * (1.0 - smoothstep(1.1, 1.22, length(face)));
+          col *= vec3(1.0) - shade * vec3(.026, .072, .079);
         }
 
         // Eyebrow tinting (exact measured boxes: L 303..346, R 490..534, y 349..371)
@@ -200,36 +184,26 @@ function initGPU() {
           }
         }
 
-        // Realistic Airbrushed Cheek Blush (exact measured cheek apples, tilted softly toward temples)
-        if (uBlushOn > 0.5 && isSkin) {
-          vec2 dL = px - vec2(296.0, 479.0);
-          vec2 rL = vec2(dL.x * 0.96 + dL.y * 0.28, -dL.x * 0.28 + dL.y * 0.96) / vec2(47.0, 32.0);
-          vec2 dR = px - vec2(539.0, 479.0);
-          vec2 rR = vec2(dR.x * 0.96 - dR.y * 0.28,  dR.x * 0.28 + dR.y * 0.96) / vec2(47.0, 32.0);
-          float bd = min(dot(rL, rL), dot(rR, rR));
-          if (bd < 1.0) {
-            float falloff = pow(max(1.0 - bd, 0.0), 1.65) * uBlushInt * 0.78;
-            vec3 blended = mix(softLight(col, uBlushCol), uBlushCol * clamp(lum / 0.86, 0.78, 1.05), 0.58);
-            col = mix(col, blended, falloff);
-          }
+        if (isSkin && uBlushOn > .5) {
+          vec2 d = vec2(abs(px.x - 417.5) - 109.0, px.y - 472.0);
+          vec2 q = vec2(d.x*.94 - d.y*.34, d.x*.34 + d.y*.94) / vec2(57.0, 31.0);
+          float powder = exp(-1.38 * dot(q, q)) * smoothstep(438.0, 456.0, px.y);
+          vec2 nose = (px-vec2(417.5,447.0))/vec2(40.0,15.0);
+          float bridge = .18 * exp(-dot(nose,nose));
+          vec3 blush = mix(softLight(col, uBlushCol), uBlushCol, .64);
+          col = mix(col, blush, clamp((powder + bridge)*uBlushInt,0.0,.94));
         }
 
-        // Realistic Anatomical Curved Eyeshadow
-        if (uShadowOn > 0.5 && isSkin && px.y > 356.0 && px.y < 418.0) {
-          float mL = eyeShadowMask(px, vec2(331.0, 414.0), -1.0);
-          float mR = eyeShadowMask(px, vec2(504.0, 414.0),  1.0);
-          float sm = max(mL, mR);
-          if (sm > 0.01) {
-            vec3 sc = uShadowRain > 0.5 ? rainbow((px.x - 270.0) / 300.0) : uShadowCol;
-            // Blend organically with skin luminosity so crease has depth
-            vec3 pigmented = mix(softLight(col, sc), sc * clamp(lum / 0.86, 0.75, 1.06), 0.72);
-            col = mix(col, pigmented, sm * 0.90);
-            // Pearlescent shimmer sheen + micro-glitter on lid center
-            if (uShadowShim > 0.5) {
-              float lidGlow = sm * smoothstep(372.0, 386.0, px.y) * smoothstep(404.0, 386.0, px.y);
-              float spark = step(0.955, hash(floor(px * 0.55)));
-              col = mix(col, vec3(1.0, 0.98, 0.95), lidGlow * 0.26 + spark * sm * 0.55);
-            }
+        if (isSkin && uShadowOn > .5 && px.y > 356.0 && px.y < 420.0) {
+          float m = lidMask(px);
+          vec3 sc = uShadowRain > .5 ? rainbow((px.x - 270.0) / 300.0) : uShadowCol;
+          float outerLid = smoothstep(70.0, 134.0, abs(px.x - 417.5));
+          sc *= 1.0 - .22 * outerLid;
+          col = mix(col, mix(softLight(col, sc), sc, .81), m * .93);
+          if (uShadowShim > .5) {
+            float light = (1.0-outerLid) * smoothstep(368.0, 388.0, px.y);
+            float fleck = step(.957,hash(floor(px*.72)));
+            col = mix(col, vec3(1.0,.949,.83), m * (.32 * light + .68 * fleck));
           }
         }
 
@@ -240,7 +214,7 @@ function initGPU() {
           float h3 = exp(-dot((px - vec2(417.0, 434.0)) / vec2(11.0, 8.0),  (px - vec2(417.0, 434.0)) / vec2(11.0, 8.0)));
           float h4 = exp(-dot((px - vec2(365.0, 410.0)) / vec2(10.0, 10.0), (px - vec2(365.0, 410.0)) / vec2(10.0, 10.0)));
           float h5 = exp(-dot((px - vec2(470.0, 410.0)) / vec2(10.0, 10.0), (px - vec2(470.0, 410.0)) / vec2(10.0, 10.0)));
-          float hl = clamp(h1 * 0.55 + h2 * 0.55 + h3 * 0.5 + h4 * 0.6 + h5 * 0.6, 0.0, 0.72);
+          float hl = clamp(h1 * 0.32 + h2 * 0.32 + h3 * 0.5 + h4 * 0.6 + h5 * 0.6, 0.0, 0.72);
           col = mix(col, vec3(1.0, 0.97, 0.92), hl * 0.52);
         }
 
@@ -281,10 +255,17 @@ function initGPU() {
       }
 
       // ===== MODE 0: CLOTHES & SHOES (seamless fabric texture + smooth crisp outlines!) =====
+      // Exclude the baked-in skin just below the skirts from the fabric
+      // tint. The real legs underneath move independently of the hem.
+      if (uMode < -0.5 && px.y > 844.0 && abs(px.x - 417.5) < 110.0 &&
+          c.r > .68 && c.g > .49 && c.b > .37 && c.r > c.g+.095 && c.g > c.b+.06 && sat < .48) {
+        gl_FragColor = vec4(0.);
+        return;
+      }
       vec3 baseFab = clamp(tint * (0.52 + lum * 0.64), 0.0, 1.0);
       if (uPatOn > 0.5) {
         vec2 patUv = fract(px / 340.0);
-        vec4 pcol = texture2D(uPatTex, patUv);
+        vec4 pcol = texture2D(uPatTex, vec2(patUv.x, 1.0 - patUv.y));
         vec3 shadedPat = pcol.rgb * clamp(0.64 + lum * 0.46, 0.48, 1.08);
         baseFab = mix(baseFab, shadedPat, pcol.a * 0.84);
       }
@@ -377,7 +358,7 @@ function renderShadedLayer(img, opts) {
   const hex = opts.tint || "#ffffff";
   const isRainbow = String(hex).startsWith("url");
   setUniformCol(gl, g.u.uTint, isRainbow ? "#ffffff" : hex);
-  gl.uniform1f(g.u.uMode, opts.mode === "skin" ? 1 : (opts.mode === "hair" ? 2 : 0));
+  gl.uniform1f(g.u.uMode, opts.mode === "skin" ? 1 : opts.mode === "hair" ? 2 : opts.mode === "dress" ? -1 : 0);
   gl.uniform1f(g.u.uRainbow, isRainbow ? 1 : 0);
   gl.uniform1f(g.u.uShimmer, opts.shimmer ? 1 : 0);
   gl.uniform2f(g.u.uSize, w, h);
@@ -385,13 +366,13 @@ function renderShadedLayer(img, opts) {
   // Pattern texture for dresses
   const patId = opts.mode === "dress" && opts.pat ? opts.pat : "";
   if (patId) {
-    const pCanvas = getPatternCanvas(patId);
+    const pCanvas = opts.sketch ? printTile(opts.sketch) : getPatternCanvas(patId);
     if (pCanvas) {
       gl.activeTexture(gl.TEXTURE2);
       gl.bindTexture(gl.TEXTURE_2D, g.patTex);
-      if (g.lastPat !== patId) {
+      if (g.lastPat !== pCanvas) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pCanvas);
-        g.lastPat = patId;
+        g.lastPat = pCanvas;
       }
       gl.uniform1f(g.u.uPatOn, 1);
     } else {
@@ -460,12 +441,14 @@ function renderShadedLayer(img, opts) {
 
 // ---------- High-DPI Realistic Facial Makeup & Expression Overlay ----------
 // Drawn directly onto the composited canvas with exact measured facial landmarks!
-function paintRealisticMakeup(ctx, look) {
+function paintRealisticMakeup(ctx, look, paint, hands = ctx) {
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  const expr = look.expression || "smile";
+  const joy = look.expression === "joy";
+  const surprised = look.expression === "wow";
+  const expr = joy ? "grin" : surprised ? "kiss" : look.expression || "smile";
   const skinHex = (look.skin && look.skin[0]) || "#f2c19a";
 
   // 0. CHARACTER EYE SPARKLE STYLES (starry / sparkle catchlights inside irises!)
@@ -512,257 +495,160 @@ function paintRealisticMakeup(ctx, look) {
     lipFill = lipHex;
   }
 
-  if (expr === "grin") {
-    // Erase default closed smile softly with matched skin tone before drawing joyful open-mouth grin!
+  if (expr === "grin" || expr === "kiss") {
+    // The brush has one canonical smile mask. Fit its pigment to the lips
+    // before adding teeth or gloss so changing expression preserves the art.
+    const grin = expr === "grin";
+    const lips = new Path2D(grin
+      ? "M377 469 Q397 464 409 469 Q417 473 426 469 Q438 464 458 469 C451 527 384 527 377 469Z"
+      : surprised ? "M402 486 a15 17 0 1 0 30 0 a15 17 0 1 0 -30 0"
+      : "M394 484 C399 469 411 468 417.5 476 C424 468 436 469 441 484 C433 510 402 510 394 484Z");
+    ctx.save();
     ctx.fillStyle = skinHex;
     ctx.beginPath();
-    ctx.ellipse(417.5, 483, 46, 20, 0, 0, Math.PI * 2);
+    ctx.ellipse(417.5, 483, 50, 25, 0, 0, Math.PI * 2);
     ctx.fill();
-
-    // Open cheerful smile cavity
-    ctx.fillStyle = "#8a223a";
-    ctx.strokeStyle = "#4b2320";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(380, 470);
-    ctx.quadraticCurveTo(417.5, 476, 455, 470);
-    ctx.quadraticCurveTo(450, 508, 417.5, 509);
-    ctx.quadraticCurveTo(385, 508, 380, 470);
-    ctx.closePath();
-    ctx.fill();
-    // Cute white upper teeth + rosy tongue
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(380, 468, 76, 12);
-    ctx.fillStyle = "#ff7aa2";
-    ctx.beginPath();
-    ctx.ellipse(417.5, 506, 20, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.stroke();
-
-    // Optional tinted glossy upper & lower lip rim around grin!
-    if (hasLips) {
-      ctx.save();
-      ctx.globalAlpha = 0.25 + intensity * 0.65;
-      ctx.strokeStyle = lipFill;
-      ctx.lineWidth = 7.5;
-      ctx.beginPath();
-      ctx.moveTo(380, 470);
-      ctx.quadraticCurveTo(417.5, 474, 455, 470);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(386, 492);
-      ctx.quadraticCurveTo(417.5, 514, 449, 492);
-      ctx.stroke();
-      if (finish !== "matte") {
-        ctx.fillStyle = "rgba(255,255,255,0.75)";
-        ctx.beginPath(); ctx.ellipse(412, 508, 9, 2.5, 0.1, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.restore();
-    }
-  } else if (expr === "kiss") {
-    // Soft skin cover over wide smile, then draw adorable sculpted glam kissy lips!
-    ctx.fillStyle = skinHex;
-    ctx.beginPath();
-    ctx.ellipse(417.5, 483, 46, 20, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.save();
-    ctx.globalAlpha = hasLips ? (0.3 + intensity * 0.68) : 0.85;
+    ctx.clip(lips);
+    ctx.globalAlpha = hasLips ? 0.3 + intensity * 0.68 : (grin ? 0.45 : 0.85);
     ctx.fillStyle = lipFill;
-    ctx.strokeStyle = "#4b2320";
-    ctx.lineWidth = 3.2;
-    // Plump heart-shaped kiss lips
-    ctx.beginPath();
-    ctx.moveTo(395, 484);
-    ctx.bezierCurveTo(399, 469, 412, 469, 417.5, 476);
-    ctx.bezierCurveTo(423, 469, 436, 469, 440, 484);
-    ctx.bezierCurveTo(436, 500, 424, 503, 417.5, 503);
-    ctx.bezierCurveTo(411, 503, 399, 500, 395, 484);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // Little kiss center dimple
-    ctx.fillStyle = "#5c162b";
-    ctx.beginPath(); ctx.ellipse(417.5, 486, 5, 3.5, 0, 0, Math.PI * 2); ctx.fill();
-    // Wet gloss shine
-    if (finish !== "matte") {
-      ctx.fillStyle = "rgba(255,255,255,0.82)";
-      ctx.beginPath(); ctx.ellipse(412, 495, 7, 2.8, 0.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fill(lips);
+    if (paint && look.paintedLips) {
+      ctx.globalAlpha = .9;
+      if (grin) ctx.drawImage(paint, 381, 476, 73, 25, 377, 465, 81, 49);
+      else ctx.drawImage(paint, 381, 470, 73, 33, 394, 470, 47, 34);
+    }
+    ctx.globalAlpha = 1;
+    if (grin) {
+      const opening = new Path2D("M381 472 Q417.5 480 454 472 C444 517 391 517 381 472Z");
+      ctx.save();
+      ctx.clip(opening);
+      ctx.fillStyle = "#762339";
+      ctx.fill(opening);
+      ctx.fillStyle = "#fffaf8";
+      ctx.fillRect(380, 468, 76, 15);
+      ctx.fillStyle = "#ff82a2";
+      ctx.beginPath();
+      ctx.ellipse(417.5, 504, 19, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "#511b2bb8";
+      ctx.lineWidth = 2;
+      ctx.stroke(opening);
+    } else {
+      ctx.fillStyle = "#5c162b";
+      ctx.beginPath();
+      ctx.ellipse(417.5, 486, surprised ? 10 : 5, surprised ? 12 : 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!surprised && finish !== "matte" && (!grin || hasLips || (paint && look.paintedLips))) {
+      ctx.fillStyle = "rgba(255,255,255,.72)";
+      ctx.beginPath();
+      ctx.ellipse(414, grin ? 509 : 495, 7, 2, .1, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   } else if (hasLips) {
-    // Classic Smile + Soft Airbrushed Realistic Lips (balanced Cupid's bow + delicate lower lip, zero sticker look!)
     ctx.save();
-    ctx.shadowColor = isRain ? "rgba(255,95,162,0.35)" : lipHex;
-    ctx.shadowBlur = 3.5;
-    ctx.globalAlpha = 0.22 + intensity * 0.62;
-
-    // Upper lip: soft natural Cupid's bow arching gracefully ABOVE the smile line
-    ctx.beginPath();
-    ctx.moveTo(380, 472);
-    ctx.bezierCurveTo(391, 469, 402, 468, 410, 472);
-    ctx.quadraticCurveTo(417.5, 476.5, 425, 472);
-    ctx.bezierCurveTo(433, 468, 444, 469, 455, 472);
-    ctx.quadraticCurveTo(417.5, 497, 380, 472);
-    ctx.closePath();
+    const mouth = new Path2D("M379 470 Q397 468 408 474 Q417 480 427 474 Q438 468 456 470 C447 495 434 503 417 503 C400 503 387 495 379 470Z");
+    ctx.clip(mouth);
+    ctx.globalAlpha = intensity * .92;
     ctx.fillStyle = lipFill;
-    ctx.fill();
+    ctx.fillRect(377,467,82,38);
+    const depth = ctx.createLinearGradient(0,470,0,504);
+    depth.addColorStop(0,"#49122947");
+    depth.addColorStop(.4,"#68213837");
+    depth.addColorStop(.72,"#ffebee52");
+    depth.addColorStop(1,"#63172f67");
+    ctx.fillStyle = depth;
+    ctx.fillRect(377,467,82,38);
+    ctx.restore();
+  }
 
-    // Lower lip: balanced, softly rounded plush lip tucked neatly beneath the smile curve
-    ctx.beginPath();
-    ctx.moveTo(382, 474);
-    ctx.quadraticCurveTo(417.5, 496, 453, 474);
-    ctx.bezierCurveTo(444, 493, 432, 500, 417.5, 500);
-    ctx.bezierCurveTo(403, 500, 391, 493, 382, 474);
-    ctx.closePath();
-    ctx.fillStyle = lipFill;
-    ctx.fill();
-    ctx.shadowBlur = 0;
-
-    // Soft natural lip contour shading (slightly deeper at mouth corners, lighter in center)
-    const lipDepth = ctx.createRadialGradient(417.5, 488, 5, 417.5, 484, 38);
-    lipDepth.addColorStop(0, "rgba(255,255,255,0.14)");
-    lipDepth.addColorStop(0.68, "rgba(60,10,25,0.05)");
-    lipDepth.addColorStop(1, "rgba(60,10,25,0.22)");
-    ctx.fillStyle = lipDepth;
-    ctx.fill();
-
-    // Preserve Zoey's soft adorable smile parting curve
-    ctx.globalAlpha = 0.62;
-    ctx.strokeStyle = "#5c2624";
+  // Keep hand-drawn pigment underneath the gloss, lashes and face jewelry.
+  if (paint) {
+    ctx.save();
+    if (expr === "kiss" || expr === "grin") {
+      ctx.beginPath();
+      ctx.rect(0, 0, DOLL_W, DOLL_H);
+      ctx.ellipse(417.5, 486, 45, 29, 0, 0, Math.PI * 2);
+      ctx.clip("evenodd");
+    }
+    ctx.globalAlpha = .88;
+    ctx.drawImage(paint,0,0);
+    ctx.restore();
+  }
+  if (expr !== "grin" && expr !== "kiss" && (hasLips || (paint && look.paintedLips))) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(77,27,34,.76)";
     ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(380, 472);
-    ctx.quadraticCurveTo(417.5, 497, 455, 472);
-    ctx.stroke();
-
-    // Soft airbrushed Juicy Gloss / Glitter Shimmer sheen (no stark opaque stickers!)
-    if (finish === "gloss" || finish === "shimmer") {
-      const glossG = ctx.createRadialGradient(412, 493, 1, 412, 493, 13);
-      glossG.addColorStop(0, "rgba(255,255,255,0.72)");
-      glossG.addColorStop(0.6, "rgba(255,255,255,0.25)");
-      glossG.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.globalAlpha = finish === "gloss" ? 0.92 : 0.78;
-      ctx.fillStyle = glossG;
-      ctx.beginPath(); ctx.ellipse(411, 493, 13, 3.8, 0.08, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,0.55)";
-      ctx.beginPath(); ctx.ellipse(427, 492, 4.2, 1.8, -0.15, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(380,471); ctx.bezierCurveTo(392,497,443,497,455,471); ctx.stroke();
+    if (finish !== "matte") {
+      const shine = ctx.createLinearGradient(397,0,436,0);
+      shine.addColorStop(0,"#ffffff00");
+      shine.addColorStop(.4,"#ffffffbf");
+      shine.addColorStop(1,"#ffffff00");
+      ctx.fillStyle = shine;
+      ctx.beginPath(); ctx.ellipse(416,495,19,3.6,-.04,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle = "#ffffffaf";
+      ctx.beginPath(); ctx.ellipse(428,494,3,1.6,-.25,0,Math.PI*2); ctx.fill();
     }
     if (finish === "shimmer") {
-      ctx.globalAlpha = 0.88;
-      const specks = [
-        [398, 485, 1.4], [407, 491, 1.7], [417, 495, 1.6],
-        [426, 493, 1.8], [435, 489, 1.4], [417, 478, 1.4]
-      ];
-      for (const [sx, sy, r] of specks) {
-        ctx.fillStyle = "#fff8dc";
-        ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff3c6";
+      for (const [x,y] of [[398,483],[407,481],[414,496],[425,483],[434,491],[439,480]]) {
+        ctx.beginPath(); ctx.arc(x,y,1.35,0,Math.PI*2); ctx.fill();
       }
     }
     ctx.restore();
   }
 
-  // Cute Wink Expression (covers right eye with a happy curved winking arch!)
-  if (expr === "wink") {
+  // The happy squint closes both eyes, while a wink keeps one eye open.
+  for (const side of [-1, 1]) {
+    if (!joy && !(expr === "wink" && side === 1)) continue;
     ctx.save();
+    ctx.translate(side === 1 ? 504 : 331, 415);
+    ctx.scale(side, 1);
     ctx.fillStyle = skinHex;
     ctx.beginPath();
-    ctx.ellipse(504, 415, 36, 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(4, -1, 45, 32, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = "#4b2d22";
+    ctx.strokeStyle = look.linerStyle !== "none" ? look.linerCol?.[0] || "#38222b" : "#4b2d22";
     ctx.lineWidth = 6.5;
     ctx.beginPath();
-    ctx.arc(504, 424, 24, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.moveTo(-25, 5);
+    ctx.quadraticCurveTo(-2, -19, 25, 4);
     ctx.stroke();
-    // Playful outer wink lashes
-    ctx.lineWidth = 4.2;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(526, 413); ctx.lineTo(540, 405);
-    ctx.moveTo(529, 421); ctx.lineTo(542, 418);
+    ctx.moveTo(19, 0); ctx.lineTo(31, -8);
+    ctx.moveTo(24, 4); ctx.lineTo(36, 1);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 2. PRECISION EYELINER (exact upper lash arch: L 362..298, R 473..537)
-  const linerStyle = look.linerStyle || (look.wing ? "cat" : "none");
-  if (linerStyle && linerStyle !== "none") {
-    const linerHex = (look.linerCol && look.linerCol[0]) || "#1a1024";
+  // Taper both lash lines out from the inner corners.
+  for (const side of [-1, 1]) {
+    if (joy || (expr === "wink" && side === 1)) continue;
     ctx.save();
-    ctx.strokeStyle = linerHex;
-    ctx.fillStyle = linerHex;
-
-    // Left & Right upper lash curves
-    const eyes = [
-      { dir: -1, inX: 361, topX: 332, topY: 384, outX: 299, outY: 397 },
-      { dir:  1, inX: 474, topX: 503, topY: 384, outX: 536, outY: 397 }
-    ];
-
-    for (const e of eyes) {
-      // Tapered lashline hug
-      ctx.lineWidth = linerStyle === "classic" ? 4.8 : 5.6;
-      ctx.beginPath();
-      ctx.moveTo(e.inX, 397);
-      ctx.quadraticCurveTo(e.topX, e.topY, e.outX, e.outY);
-      ctx.stroke();
-
-      if (linerStyle === "cat" || linerStyle === "double") {
-        // Crisp tapered cat-eye flick emerging organically from outer corner
-        ctx.beginPath();
-        ctx.moveTo(e.outX - e.dir * 8, e.outY - 4);
-        ctx.quadraticCurveTo(e.outX + e.dir * 8, e.outY - 5, e.outX + e.dir * 24, e.outY - 15);
-        ctx.quadraticCurveTo(e.outX + e.dir * 10, e.outY + 2, e.outX - e.dir * 4, e.outY + 3);
-        ctx.closePath();
-        ctx.fill();
-      }
-
-      if (linerStyle === "double") {
-        // Floating graphic crease wing above!
-        ctx.lineWidth = 3.4;
-        ctx.beginPath();
-        ctx.moveTo(e.topX + e.dir * 4, e.topY - 10);
-        ctx.quadraticCurveTo(e.outX + e.dir * 6, e.outY - 22, e.outX + e.dir * 26, e.outY - 26);
-        ctx.stroke();
-      }
+    ctx.translate(side === 1 ? 504 : 331,415);
+    ctx.scale(side,1);
+    const liner = look.linerStyle || "none";
+    if (liner !== "none") {
+      ctx.fillStyle = look.linerCol?.[0] || "#271720";
+      const edge = liner === "classic" ? "Q36 -6 33 0" : "Q44 -13 55 -27 Q48 -7 33 0";
+      ctx.fill(new Path2D("M-32 -6 C-25 -42 15 -45 33 -12 " + edge + " C20 -32 -13 -35 -32 -6Z"));
+      if (liner === "double") ctx.fill(new Path2D("M-12 -40 Q19 -45 49 -39 Q22 -50 -12 -40Z"));
     }
-    ctx.restore();
-  }
-
-  // 3. CURVED FEATHERED LASHES (aligned directly along the real upper lash curve!)
-  const lashStyle = look.lashStyle || (look.lash ? "doll" : "natural");
-  if (lashStyle && lashStyle !== "natural") {
-    ctx.save();
-    ctx.strokeStyle = "#22141a";
-    const isDoll = lashStyle === "doll";
-    const leftLashes = isDoll
-      ? [
-          [352, 389, 355, 376, 360, 372],
-          [341, 385, 342, 370, 345, 365],
-          [329, 384, 326, 368, 324, 363],
-          [316, 386, 309, 371, 304, 367],
-          [304, 392, 292, 379, 285, 375],
-          [297, 399, 283, 390, 276, 388]
-        ]
-      : [
-          [316, 386, 309, 374, 305, 371],
-          [304, 392, 293, 382, 288, 379],
-          [297, 399, 285, 393, 280, 391]
-        ];
-    ctx.lineWidth = isDoll ? 3.8 : 3.2;
-    for (const [x0, y0, cx, cy, x1, y1] of leftLashes) {
-      // Left eye
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.quadraticCurveTo(cx, cy, x1, y1);
-      ctx.stroke();
-      // Right eye mirrored cleanly across x = 417.5
-      const mx = x => 835 - x;
-      ctx.beginPath();
-      ctx.moveTo(mx(x0), y0);
-      ctx.quadraticCurveTo(mx(cx), cy, mx(x1), y1);
-      ctx.stroke();
+    if (look.lashStyle === "doll" || look.lashStyle === "wispy") {
+      ctx.fillStyle = "#38222b";
+      const n = look.lashStyle === "doll" ? 7 : 4;
+      for (let i=0; i<n; i++) {
+        const a=1.21-i*.25;
+        const x=33*Math.sin(a), y=-30*Math.cos(a);
+        const dx=16*Math.sin(a+.14), dy=-18*Math.cos(a*.68);
+        ctx.beginPath(); ctx.moveTo(x-2.5,y+1);
+        ctx.quadraticCurveTo(x+dx*.38,y+dy*.75,x+dx,y+dy);
+        ctx.quadraticCurveTo(x+dx*.62,y+dy*.6,x+2.4,y+3); ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -907,6 +793,11 @@ function paintRealisticMakeup(ctx, look) {
     ctx.restore();
   }
 
+  ctx.restore();
+  paintNails(hands, look);
+}
+
+function paintNails(ctx, look) {
   // 11. EXACT 8-FINGERTIP GLOSSY NAIL POLISH (measured directly on body.png!)
   if (look.nails && look.nails[0] && look.nails[0][0] === "#") {
     const nailCol = look.nails[0];
@@ -936,15 +827,15 @@ function paintRealisticMakeup(ctx, look) {
     }
   }
 
-  ctx.restore();
 }
 
 // Optional realistic eyelid blink overlay (drawn smoothly over eyes!)
 export function paintBlink(ctx, look, blinkAmount) {
-  if (blinkAmount <= 0.02) return;
+  if (blinkAmount <= 0.02 || look.expression === "joy") return;
   const skinHex = (look.skin && look.skin[0]) || "#f2c19a";
   ctx.save();
   for (const [cx, cy] of [[331, 415], [504, 415]]) {
+    if (cx === 504 && look.expression === "wink") continue;
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(cx, cy, 33, 27, 0, 0, Math.PI * 2);
@@ -969,7 +860,8 @@ function getCachedLayer(file, opts) {
   if (!raw) return null;
   if (!opts || (!opts.tint && !opts.face && !opts.pat && !opts.streak)) return raw;
 
-  const key = JSON.stringify([file, opts.tint, opts.mode, opts.pat, opts.shimmer, opts.streak, opts.streakc,
+  if (opts.sketch && !opts.sketch.id) return renderShadedLayer(raw, opts);
+  const key = JSON.stringify([file, opts.sketch?.id, opts.tint, opts.mode, opts.pat, opts.shimmer, opts.streak, opts.streakc,
     opts.face ? [
       opts.face.blush && opts.face.blush[0], opts.face.blushIntensity,
       opts.face.shadow && opts.face.shadow[0], opts.face.shadowShimmer,
@@ -986,6 +878,94 @@ function getCachedLayer(file, opts) {
   return canvas;
 }
 
+// Native artwork coordinates. Split layers before compositing so a moving
+// hand reveals the actual skirt or hair behind it. Mirrored across x=417.5.
+function armMask(outline) {
+  const path = new Path2D(outline);
+  const pair = new Path2D(path);
+  pair.addPath(path, new DOMMatrix([-1,0,0,1,835,0]));
+  return pair;
+}
+const bareArms = armMask("M490 638 Q491 652 503 683 L512 726 L571 836 H668 V598 H552 Z");
+const armOpenings = armMask("M501 613 Q510 660 513 724 L571 836 H668 V609 Z");
+const sleeves = armMask("M492 603 L507 665 L517 722 L540 780 L579 815 H664 V612 L555 598 Z");
+const puffs = armMask("M492 595 V662 L518 695 H580 V573 H492 Z");
+
+// Cover the hidden end of each shoulder with the same skin or sleeve
+// material. The original drawing only has an outline on its outer edge.
+function roundShoulders(parts,layer,skin) {
+  for (const x of [337,498]) {
+    parts.save();
+    parts.beginPath();
+    parts.arc(x,642,skin ? 21:28,0,Math.PI*2);
+    parts.strokeStyle = "#4b2d22";
+    parts.lineWidth = skin ? 2 : 4;
+    parts.stroke();
+    if (skin) {
+      parts.fillStyle=skin;
+      parts.fill();
+    } else {
+      parts.clip();
+      parts.drawImage(layer, x<417?348:419,673,68,68,x-34,608,68,68);
+    }
+    parts.restore();
+  }
+}
+
+function splitLayer(ctx, parts, layer, file, look) {
+  const body = file === "body";
+  const pants = file === "fit-onesie";
+  const shoes = file.startsWith("shoe-");
+  const arms = body ? bareArms : file === "fit-gown" ? puffs :
+    pants || file === "fit-hoodie" || file === "fit-twopiece" ? sleeves : null;
+  if (body || pants || shoes) parts.drawImage(layer,0,837,DOLL_W,280,0,837,DOLL_W,280);
+  if (shoes) return true;
+  // Some outfit drawings have hand-shaped cutouts. Complete the cloth
+  // under the hands before moving them away from their starting pose.
+  if (file === "fit-gown") {
+    ctx.save();
+    ctx.clip(armMask("M569 815 L574 795 Q612 812 635 851 L571 859Z"));
+    ctx.drawImage(layer,0,-78);
+    ctx.restore();
+  }
+  if (file === "fit-cape") {
+    ctx.save();
+    ctx.fillStyle="#221d1e";
+    ctx.fill(armMask("M480 615 Q567 656 644 845 L536 885 L482 722Z"));
+    ctx.restore();
+  }
+  if (!arms) return false;
+  if (body || arms === sleeves) roundShoulders(parts,layer,body ? look.skin?.[0] || "#f2c19a" : null);
+  parts.save();
+  parts.clip(arms);
+  parts.drawImage(layer,0,0);
+  parts.restore();
+  const torso = new Path2D(body ? armOpenings : arms);
+  torso.rect(0,0,DOLL_W,body || pants ? 879 : DOLL_H);
+  ctx.save();
+  ctx.clip(torso,"evenodd");
+  ctx.drawImage(layer,0,0);
+  ctx.restore();
+  return true;
+}
+
+// Shelf previews and the dressed doll share the same fabric and shoe layers.
+function outfitOptions(look) {
+  return {
+    tint: look.dress[0],
+    mode: "dress",
+    pat: look.pat && look.pat[0],
+    sketch: look.sketch,
+    shimmer: !!look.dressShimmer
+  };
+}
+
+export function wardrobeLayer(look, kind) {
+  return kind === "shoe"
+    ? getCachedLayer("shoe-" + look.shoe, { tint:look.shoec[0], mode:"shoe" })
+    : getCachedLayer("fit-" + look.style, outfitOptions(look));
+}
+
 // Composite full doll onto a target 2D canvas (832x1248 native coordinate space)
 export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
   if (!DOLL_READY || !look) return;
@@ -998,12 +978,15 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
 
   const accs = look.accs || [];
   const usePhys = !!opts.usePhysics;
+  const parts = opts.walkParts?.getContext("2d");
+  if (parts) parts.clearRect(0,0,DOLL_W,DOLL_H);
   const draw = (file, o, physKind = 0) => {
     let layer = getCachedLayer(file, o);
     if (!layer) return;
     if (usePhys && physKind) {
       layer = renderDeformedLayer(layer, physKind);
     }
+    if (parts && splitLayer(ctx, parts, layer, file, look)) return;
     ctx.drawImage(layer, 0, 0, DOLL_W, DOLL_H);
   };
 
@@ -1028,11 +1011,11 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
   });
 
   // 4. Precision High-DPI Lips, Expressions, Eye Sparkles, Eyeliner, Lashes, Gems, Nails
-  paintRealisticMakeup(ctx, look);
+  const paint = opts.includeFingerPaint !== false && hasFingerPaint() ? getFingerPaintCanvas() : null;
+  paintRealisticMakeup(ctx, look, paint, parts || ctx);
 
-  // 4.5 Rust WASM "Never-Outside-the-Lines" Finger-Paint Makeup Layer (vivid on top, eyeballs & dark linework preserved by WASM mask!)
-  if (opts.includeFingerPaint !== false && hasFingerPaint()) {
-    ctx.drawImage(getFingerPaintCanvas(), 0, 0, DOLL_W, DOLL_H);
+  if (look.sketch?.cheeks) {
+    for (const x of [305,530]) ctx.drawImage(stamp(look.sketch), x-22,449,44,44);
   }
 
   // 5. Realistic blink animation if active (skip right eye if winking)
@@ -1048,12 +1031,7 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
 
   // 7. Outfit (with high-res seamless fabric pattern + Rust WASM cloth physics!)
   if (look.style && look.dress) {
-    draw("fit-" + look.style, {
-      tint: look.dress[0],
-      mode: "dress",
-      pat: look.pat && look.pat[0],
-      shimmer: !!look.dressShimmer
-    }, MESH_KINDS.dress);
+    draw("fit-" + look.style, outfitOptions(look), MESH_KINDS.dress);
   }
 
   // 8. Shoes
@@ -1071,7 +1049,10 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
   }
 
   // 10. High-detail vector accessories
-  renderFrontAccessories(ctx, look);
+  // The upper part of the limb texture holds props in hand-local space.
+  if (parts) { parts.save(); parts.translate(0,-560); }
+  renderFrontAccessories(ctx, look, parts || ctx);
+  if (parts) parts.restore();
 
   // 10.5 Custom tap-to-place face/outfit stickers stamped directly by Zoey!
   if (look.customStamps && look.customStamps.length) {
@@ -1087,7 +1068,7 @@ export function compositeDoll(canvas, look, blinkAmount = 0, opts = {}) {
 
   // 11. Adorable Pet Sidekick (optional hop phase for 3D runway!)
   if (opts.includePet !== false && look.pet && look.pet !== "none") {
-    drawPet(ctx, look.pet, opts.petHop || 0);
+    drawPet(ctx, look.pet, opts.petHop || 0, look);
   }
 }
 
@@ -1130,7 +1111,7 @@ export function preloadDollAssets(onProgress) {
         res();
       }
     };
-    img.src = "doll_opt/" + f + ".png";
+    img.src = mediaURL("doll_opt/" + f + ".png");
   })));
 
   return Promise.all([imgPromise, wasmPromise]).then(() => {

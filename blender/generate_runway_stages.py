@@ -1,5 +1,5 @@
 """
-Zoey's Runway v3 — Blender 3D Runway Stage Generator (for Blender / Blender MCP)
+Zoey’s Sparkle Studio v3 — Blender 3D Runway Stage Generator (for Blender / Blender MCP)
 Run inside Blender (or via MCP for Blender) to generate and export a lightweight
 glTF/GLB 3D fashion runway stage for Three.js!
 """

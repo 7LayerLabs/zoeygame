@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 
 export interface RunwayReelProps {
   venueName: string;
@@ -43,9 +43,11 @@ export const RunwayReel: React.FC<RunwayReelProps> = ({
           <div style={{ fontSize: 44, letterSpacing: 6, color: "#ffd60a", fontWeight: 900 }}>
             {venueName.toUpperCase()}
           </div>
-          <div style={{ fontSize: 96, color: "#ffffff", fontWeight: 900, marginTop: 12 }}>
-            ZOEY&apos;S RUNWAY
-          </div>
+          <Img
+            src={staticFile("sparkle-studio-logo.svg")}
+            alt="Zoey’s Sparkle Studio"
+            style={{ width: 820, margin: "32px auto 0" }}
+          />
           <div style={{ fontSize: 46, color: "#ffccd5", fontWeight: 700, marginTop: 18 }}>
             ★ {themeName} Champion ★
           </div>
@@ -90,7 +92,7 @@ export const RunwayReel: React.FC<RunwayReelProps> = ({
                 fontWeight: 900
               }}
             >
-              SUPERSTAR
+              <Img src={staticFile("sparkle-studio-logo.svg")} alt="Zoey’s Sparkle Studio" style={{ width: 670 }} />
             </div>
           )}
           <div

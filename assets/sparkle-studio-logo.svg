@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="896" viewBox="0 0 400 224" role="img" aria-label="Zoey’s Sparkle Studio" fill="none" stroke-linejoin="round" stroke-linecap="round" font-family="'Arial Rounded MT Bold','Trebuchet MS',Verdana,sans-serif" font-weight="900"><defs>
+    <path id="zoeyType" d="M39 36Q72 26 101 33L44 95Q75 84 100 92
+      M131 43C102 40 98 91 126 88C157 88 159 42 131 43Z
+      M167 65Q206 64 197 46C189 31 159 43 165 74Q173 96 198 81
+      M221 49C217 91 248 95 255 52Q254 121 225 106
+      M275 23L271 33
+      M303 56C281 41 258 60 285 72C319 88 288 105 269 90"/>
+    <linearGradient id="zoeyInk" x2="0" y2="1"><stop stop-color="#ff8aa1"/><stop offset=".38" stop-color="#ff4b8e"/><stop offset="1" stop-color="#ec247c"/></linearGradient>
+  </defs>
+ <g transform="translate(356 56) rotate(29)"><g stroke="#702853" stroke-width="3.5"><path d="M-5 0Q-8 50-3 87Q0 99 4 87Q9 53 6 0Z" fill="#67e4dc"/><path d="M-8-1L-6 22Q0 25 7 22L9-1Z" fill="#ffcc51"/><path d="M-10-2C-22-20-7-32 6-40C3-26 25-19 10-2Q-1 3-10-2Z" fill="#ff63a5"/><path d="M-8-15Q-10-20-5-25M-2 32L-2 63" stroke="#fff8de" stroke-width="3"/></g></g>
+ <g transform="translate(7 21) scale(1.07)"><g stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <use href="#zoeyType" transform="translate(0 6)" stroke="#7e348b" stroke-width="31"/>
+    <use href="#zoeyType" stroke="#fff" stroke-width="30"/>
+    <use href="#zoeyType" stroke="#ca2377" stroke-width="17"/>
+    <use href="#zoeyType" stroke="url(#zoeyInk)" stroke-width="15"/>
+    <path stroke="#ffe1e9" stroke-width="4" d="M41 31L58 27M118 45L125 41M175 43L183 40M216 47V54M289 47L294 48"/>
+</g></g>
+ <g transform="translate(105 31) scale(.9)"><path d="M0-28Q3-4 22 0Q3 3 0 28Q-4 4-22 0Q-4-4 0-28Z" stroke="#fff" stroke-width="4" fill="#ffcc3f"/></g>
+ <g transform="translate(153 22) scale(.45)"><path d="M0-28Q3-4 22 0Q3 3 0 28Q-4 4-22 0Q-4-4 0-28Z" stroke="#fff" stroke-width="4" fill="#ffcc3f"/></g>
+ <path stroke="#ea5893" stroke-dasharray="1 10" stroke-width="5" d="M176 42Q253 -1 308 37"/>
+ <g transform="translate(268 32)"><path d="M0-28Q3-4 22 0Q3 3 0 28Q-4 4-22 0Q-4-4 0-28Z" stroke="#fff" stroke-width="4" fill="#ffcc3f"/></g>
+ <g transform="translate(18 111) scale(.73)"><path d="M0-28Q3-4 22 0Q3 3 0 28Q-4 4-22 0Q-4-4 0-28Z" stroke="#fff" stroke-width="4" fill="#ffcc3f"/></g>
+ <g transform="translate(374 127) scale(.92)"><path d="M0-28Q3-4 22 0Q3 3 0 28Q-4 4-22 0Q-4-4 0-28Z" stroke="#fff" stroke-width="4" fill="#ffcc3f"/></g>
+ <g><path d="M27 174L82 166L86 201L25 209L41 188Z M373 174L318 166L314 201L375 209L359 188Z" fill="#9a56e1" stroke="white" stroke-width="7"/><path d="M63 185L86 201L83 178M337 185L314 201L317 178" fill="#58219c"/><rect x="57" y="146" width="286" height="46" rx="18" fill="#7434bc" stroke="#fff" stroke-width="6"/><text x="200" y="176.5" letter-spacing="1" fill="#fff" text-anchor="middle" font-size="22" textLength="242" lengthAdjust="spacingAndGlyphs">SPARKLE STUDIO</text></g></svg>

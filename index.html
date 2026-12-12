@@ -5,16 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Zoey's Runway — Superstar Edition</title>
-<link rel="stylesheet" href="styles.css?v=5">
+<meta name="apple-mobile-web-app-title" content="Zoey’s Sparkle Studio">
+<meta name="application-name" content="Zoey’s Sparkle Studio">
+<meta name="theme-color" content="#ffc5db">
+<link rel="icon" type="image/svg+xml" href="assets/sparkle-studio-icon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Zoey’s Sparkle Studio</title>
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 
-<button id="testToggleBtn" title="Open Quick Test & Preview Panel">🧪<span class="btnLbl"> Test All</span></button>
-<button id="muteBtn" title="Sound On / Off" aria-label="Toggle Sound">🔊</button>
+<button id="testToggleBtn" hidden title="Open Quick Test & Preview Panel">🧪<span class="btnLbl"> Test All</span></button>
+<button id="muteBtn" class="corner" aria-label="Turn sound off" data-icon="sound"></button>
 
 <!-- ============ QUICK TEST / PREVIEW DRAWER ============ -->
 <div id="testDrawer">
+  <button id="resetBtn">Reset progress</button>
   <div class="tdHead">
     <span>🧪 Quick Test Panel</span>
     <button id="testCloseBtn">✕</button>
@@ -61,98 +68,165 @@
 
 <!-- ============ TITLE ============ -->
 <div class="screen on" id="screen-title">
-  <div id="titleWord">Zoey's Runway</div>
-  <div id="titleSub">Makeup &bull; 3D Runway &bull; Superstar!</div>
-  <div id="titleArtWrap">
-    <img id="titleArt" src="assets/hero.jpg" alt="Zoey on the runway">
+  <button class="corner" id="challengeBtn" disabled aria-label="Enter a contest"><span data-icon="cup"></span><span>Contest</span></button>
+  <div id="homeStage">
+    <h1 id="titleWord">
+      <img id="studioLogo" src="assets/sparkle-studio-logo.svg" alt="Zoey’s Sparkle Studio" width="400" height="224">
+    </h1>
+    <button id="titleArtWrap" disabled aria-label="Dress up your star">
+      <span class="marquee" aria-hidden="true"></span>
+      <canvas id="titleArt" width="832" height="1248"></canvas>
+    </button>
+    <div id="loadBarWrap"><div id="loadBar"></div></div>
   </div>
-  <div id="charPickWrap">
-    <div class="charPickLabel">CHOOSE YOUR STAR</div>
-    <div id="titleCharStrip"></div>
+  <div id="homeMenu">
+    <div id="titleCharStrip" role="group" aria-label="Choose your star"></div>
+    <button class="bigBtn" id="startBtn" disabled><span aria-hidden="true">▶</span> Play</button>
+    <div id="quickPlay">
+      <button data-play="makeup" disabled><span data-icon="makeup"></span>Makeup</button>
+      <button data-play="hair" disabled><span data-icon="hair"></span>Hair</button>
+      <button data-play="draw" aria-label="Draw an outfit" disabled><span data-icon="draw"></span>Draw</button>
+      <button data-play="pets" disabled><span data-icon="pets"></span>Pets</button>
+    </div>
   </div>
-  <div id="hud">
-    <div class="chip" id="chipRank"></div>
-    <div class="chip" id="chipStars"></div>
-    <div class="chip" id="chipTroph"></div>
-  </div>
-  <div id="venueLine"></div>
-  <div id="loadBarWrap"><div id="loadBar"></div></div>
-  <button class="bigBtn" id="startBtn">▶ PLAY</button>
-  <button id="resetBtn">start over</button>
 </div>
 
 <!-- ============ THEME CHALLENGE ============ -->
 <div class="screen" id="screen-theme">
+  <button id="themeHome" class="corner" aria-label="Home"><span data-icon="home"></span></button>
   <div id="themeCard">
-    <div id="themeKicker">TODAY'S CHALLENGE</div>
+    <div id="hud">
+      <div class="chip" id="chipRank"></div>
+      <div class="chip" id="chipStars"></div>
+      <div class="chip" id="chipTroph"></div>
+    </div>
+    <div id="themeKicker">TODAY’S CONTEST</div>
     <div id="themeIcon"></div>
     <div id="themeName"></div>
     <div id="themeLine"></div>
     <div id="themeDots"></div>
-    <button class="bigBtn" id="themeGo">★ MAKE THE LOOK!</button>
+    <div id="venueLine"></div>
+    <div id="themeActions">
+      <button class="bigBtn" id="themeGo">★ Dress up</button>
+      <button id="themeDraw" aria-haspopup="dialog"><span data-icon="draw"></span>Draw</button>
+      <button id="themeEnter" hidden>🏆 Enter show</button>
+    </div>
   </div>
 </div>
 
 <!-- ============ STUDIO ============ -->
 <div class="screen bg-day" id="screen-studio">
-  <div id="studioHeader">
-    <div id="themePill"><span class="dot" id="pillDot"></span><span id="pillName"></span></div>
-    <div id="studioActions">
-      <button class="toolBtn" id="boothOpenBtn" title="Photo Booth">📸<span class="btnLbl"> Booth</span></button>
-      <button class="toolBtn" id="undoBtn" title="Undo">↩<span class="btnLbl"> Undo</span></button>
-      <button class="toolBtn" id="surpriseBtn" title="Surprise Makeover">🎲<span class="btnLbl"> Surprise!</span></button>
-      <button class="toolBtn hideMobile" id="peekBtn" title="Bare Face Peek">👁<span class="btnLbl"> Bare Face</span></button>
-      <button class="toolBtn danger" id="clearAllBtn" title="Clear Look">🗑<span class="btnLbl"> Clear</span></button>
-    </div>
-  </div>
+  <nav id="studioHeader" aria-label="Studio">
+    <button id="homeBtn"><span data-icon="home"></span>Home</button>
+    <button id="undoBtn"><span data-icon="undo"></span>Undo</button>
+    <button id="sketchBtn" aria-label="Draw in the Magic Sketchbook"><span data-icon="draw"></span>Draw</button>
+    <button id="surpriseBtn"><span data-icon="dice"></span>Mix</button>
+    <button id="moreBtn" aria-haspopup="dialog"><span data-icon="more"></span>More</button>
+  </nav>
 
   <div id="studioMain">
     <div id="stageWrap">
-      <div id="shadeToast"></div>
+      <div id="themePill" hidden><span class="dot" id="pillDot"></span><span id="pillName"></span></div>
+      <div id="shadeToast" role="status"></div>
       <div id="brushAnim"></div>
       <div id="studioViewport" class="zoom-face">
         <canvas id="studioCanvas" width="832" height="1248"></canvas>
         <div id="sparkleLayer"></div>
       </div>
-      <div id="stageDock">
-        <div class="dockGroup" id="stageSideLeft">
-          <button class="dockPill on" data-zoom="face">💄 Face</button>
-          <button class="dockPill" data-zoom="head">💇‍♀️ Hair</button>
-          <button class="dockPill" data-zoom="full">👗 Full</button>
-        </div>
-        <div class="dockDivider"></div>
-        <div class="dockGroup" id="stageSideRight">
-          <button class="dockPill on" data-bg="day">☀️</button>
-          <button class="dockPill" data-bg="glam">🌸</button>
-          <button class="dockPill" data-bg="gold">✨</button>
-          <button class="dockPill" data-bg="night">🌙</button>
-        </div>
-      </div>
+      <button id="zoomBtn" aria-label="See the whole look" data-icon="zoomOut"></button>
     </div>
 
     <div id="wardrobeSheet">
       <div id="mainTabsRow">
         <div id="mainTabs">
-          <button class="tabBtn on" data-tab="makeup"><span class="tabIco">💄</span><span class="tabTxt">Makeup</span></button>
-          <button class="tabBtn" data-tab="hair"><span class="tabIco">💇‍♀️</span><span class="tabTxt">Hair</span></button>
-          <button class="tabBtn" data-tab="clothes"><span class="tabIco">👗</span><span class="tabTxt">Dress</span></button>
-          <button class="tabBtn" data-tab="accs"><span class="tabIco">👑</span><span class="tabTxt">Extras</span></button>
-          <button class="tabBtn" data-tab="pets"><span class="tabIco">🐶</span><span class="tabTxt">Pets</span></button>
-          <button class="tabBtn" data-tab="cast"><span class="tabIco">🌟</span><span class="tabTxt">Stars</span></button>
+          <button class="tabBtn" data-tab="makeup"><span class="tabIco" data-icon="makeup"></span><span class="tabTxt">Makeup</span></button>
+          <button class="tabBtn" data-tab="hair"><span class="tabIco" data-icon="hair"></span><span class="tabTxt">Hair</span></button>
+          <button class="tabBtn" data-tab="clothes"><span class="tabIco" data-icon="clothes"></span><span class="tabTxt">Dress</span></button>
+          <button class="tabBtn" data-tab="accs"><span class="tabIco" data-icon="accs"></span><span class="tabTxt">Extras</span></button>
+          <button class="tabBtn" data-tab="pets"><span class="tabIco" data-icon="pets"></span><span class="tabTxt">Pets</span></button>
+          <button class="tabBtn" data-tab="cast"><span class="tabIco" data-icon="cast"></span><span class="tabTxt">Stars</span></button>
         </div>
       </div>
       <div id="subPills"></div>
-      <div id="trayContent"></div>
+      <div id="trayWrap">
+        <div id="trayContent"></div>
+      </div>
       <div id="sheetFooter">
-        <button class="bigBtn" id="runwayBtn">★ WALK THE 3D RUNWAY!</button>
+        <button id="moreItems" hidden aria-label="See more choices" data-icon="down"></button>
+        <button class="bigBtn" id="runwayBtn"><span data-icon="cast"></span> Show time!</button>
       </div>
     </div>
   </div>
 </div>
 
+<dialog id="studioMenu" class="playSheet" aria-labelledby="toolsHeading">
+  <header><h2 id="toolsHeading">My studio</h2><button data-close aria-label="Back to studio">✕</button></header>
+  <div class="menuGrid">
+    <button id="boothOpenBtn"><span data-icon="camera"></span>Photos</button>
+    <button id="closetBtn"><span data-icon="clothes"></span>My closet</button>
+    <button id="studioChallenge"><span data-icon="cup"></span>Contest</button>
+    <button id="studioSound"><span data-icon="sound"></span>Sound</button>
+    <button id="peekBtn">👀 Peek</button>
+    <button id="clearAllBtn" class="danger">↺ Fresh look</button>
+  </div>
+  <div id="stageDock">
+    <div class="dockGroup" id="stageSideLeft">
+      <button class="dockPill" data-zoom="face">💄 Face</button>
+      <button class="dockPill" data-zoom="head">💇‍♀️ Hair</button>
+      <button class="dockPill" data-zoom="full">👗 All</button>
+    </div>
+    <div class="dockGroup" id="stageSideRight">
+      <button class="dockPill on" data-bg="day" aria-label="Day">☀️</button>
+      <button class="dockPill" data-bg="glam" aria-label="Pink">🌸</button>
+      <button class="dockPill" data-bg="gold" aria-label="Gold">✨</button>
+      <button class="dockPill" data-bg="night" aria-label="Night">🌙</button>
+    </div>
+  </div>
+  <button class="bigBtn" data-close>Done</button>
+</dialog>
+
+<dialog id="choiceDialog" class="playSheet" aria-labelledby="choiceTitle">
+  <h2 id="choiceTitle"></h2>
+  <p id="choiceDetail"></p>
+  <div class="menuGrid">
+    <button data-close autofocus>✕ Back</button>
+    <button id="choiceOK"></button>
+  </div>
+</dialog>
+
+<dialog id="sketchbook" aria-labelledby="sketchTitle">
+  <header><h2 id="sketchTitle">🎨 Magic Sketchbook</h2>
+    <button id="closeSketch" aria-label="Back to studio">✕</button>
+  </header>
+  <div class="sketchGrid">
+    <canvas id="sketchModel" width="832" height="1248" aria-label="Your matching outfit"></canvas>
+    <div class="sketchTools">
+      <p id="artHint" aria-live="polite">Draw here!</p>
+      <canvas id="drawing" width="240" height="240" aria-label="Draw here with a finger or mouse"></canvas>
+    </div>
+    <div id="artColors"></div>
+  </div>
+  <div class="sketchRow" id="artTools">
+    <button id="artPen" aria-pressed="true">🖍️ Pen</button>
+    <button id="artFill" aria-pressed="false" title="Paint bucket" aria-label="Fill with paint bucket"><span data-icon="bucket"></span>Fill</button>
+    <button id="artAll" aria-label="Recolor all the art">🎨 All</button>
+    <button id="artUndo">↶ Undo</button>
+  </div>
+  <div class="sketchRow">
+    <button id="artNew">＋ New</button><button id="artFabric">👗 Cloth</button>
+    <button id="facePrint">Face art</button><button id="petPrint">Pet bow</button>
+  </div>
+  <div id="artShelf" aria-label="My saved drawings"></div>
+  <div id="artActions">
+    <button class="bigBtn" id="wearArt">Wear it! ★</button>
+    <button id="contestArt">🏆 Contest</button>
+  </div>
+</dialog>
+
 <!-- ============ 3D THREE.JS RUNWAY ============ -->
 <div class="screen" id="screen-runway">
   <div id="starPopLayer"></div>
+  <button class="corner" id="showSettingsBtn" aria-label="Show controls" aria-haspopup="dialog" data-icon="more"></button>
   <div id="runwayOverlay">
     <div id="venueName"></div>
     <div id="walkerName"></div>
@@ -164,23 +238,46 @@
   </div>
   <div id="runwayControls">
     <div id="poseActionBar">
-      <button class="poseBtn" id="poseKissBtn">💖 Blow Kiss</button>
-      <button class="poseBtn" id="posePeaceBtn">✌️ Star Pose</button>
-      <button class="poseBtn" id="poseTwirlBtn">💃 360° Twirl</button>
+      <button class="poseBtn" id="poseKissBtn">💖 Kiss</button>
+      <button class="poseBtn" id="posePeaceBtn">👋 Wave</button>
+      <button class="poseBtn" id="poseTwirlBtn">💃 Twirl</button>
+      <button class="poseBtn" id="posePetBtn">🐾 Trick</button>
     </div>
     <div id="runwayBar">
-      <button class="rwBtn" id="rwBackStudio">⬅ Studio</button>
+      <button class="rwBtn" id="rwBackStudio">↶ Dress up</button>
       <button class="rwBtn" id="rwDjBtn">🎵 Pop Star</button>
-      <button class="rwBtn" id="rwCamBtn">🎥 Cam: Auto</button>
-      <button class="rwBtn" id="rwSlowBtn">🐢 1×</button>
-      <button class="rwBtn" id="rwLoopBtn">🔁 Loop</button>
-      <button class="rwBtn primary" id="skipRunwayBtn">Judges ⏭</button>
+      <button class="rwBtn primary" id="skipRunwayBtn">★ Finish</button>
     </div>
+  </div>
+</div>
+<dialog id="showSettings" class="playSheet" aria-labelledby="showHeading">
+  <header><h2 id="showHeading">My show</h2><button data-close aria-label="Back to show">✕</button></header>
+  <div class="menuGrid">
+    <button id="rwCamBtn">🎥 Cam: Auto</button>
+    <button id="rwSlowBtn">🐢 1×</button>
+    <button id="rwLoopBtn">🔁 Loop</button>
+    <button id="showHomeBtn"><span data-icon="home"></span>Home</button>
+  </div>
+  <button class="bigBtn" data-close>Done</button>
+</dialog>
+
+<div class="screen" id="screen-bow">
+  <button id="bowHome" class="corner" aria-label="Home"><span data-icon="home"></span></button>
+  <div id="award">
+    <div id="awardName"></div>
+    <div id="awardLine"></div>
+    <canvas id="awardArt" width="832" height="1248" aria-label="Your show look"></canvas>
+    <div id="awardStars"></div>
+  </div>
+  <div id="encoreButtons">
+    <button id="bowStudio"><span data-icon="clothes"></span>Dress up</button>
+    <button id="encoreBtn"><span data-icon="cast"></span>Again!</button>
   </div>
 </div>
 
 <!-- ============ JUDGING ============ -->
 <div class="screen" id="screen-results">
+  <button id="resultsHome" class="corner" aria-label="Home"><span data-icon="home"></span></button>
   <div id="bubble">The judges are ready...</div>
   <div id="judgeGrid">
     <div></div>
@@ -198,13 +295,13 @@
     <div class="total" id="ctot"></div>
   </div>
   <div id="banner"></div>
-  <button class="bigBtn" id="againBtn">↻ NEXT SHOW</button>
+  <button class="bigBtn" id="againBtn">↻ Next show</button>
 </div>
 
 <!-- ============ MAGAZINE COVER + PHOTO/VIDEO EXPORTER ============ -->
 <div id="cover">
   <div id="mag">
-    <div id="magHead">SUPERSTAR</div>
+    <img id="magHead" src="assets/sparkle-studio-logo.svg" alt="Zoey’s Sparkle Studio" width="400" height="224">
     <div id="magSub"></div>
     <canvas id="magCanvas" width="832" height="1248"></canvas>
     <div id="magBanner">ZOEY WINS!</div>
@@ -212,24 +309,24 @@
   </div>
   <div id="coverStatus"></div>
   <div id="coverActions">
-    <button class="bigBtn secondary" id="openWheelFromCoverBtn" style="background:linear-gradient(180deg,#ffb703,#fb8500);box-shadow:0 6px 0 #c45b00">🎡 Spin Prize Wheel!</button>
-    <button class="bigBtn secondary" id="saveCoverBtn">📸 Save Photo</button>
-    <button class="bigBtn secondary" id="saveVideoBtn">🎬 Save Video Reel</button>
-    <button class="bigBtn" id="closeCoverBtn" style="margin-top:0;padding:11px 28px;font-size:18px;">Keep Playing ★</button>
+    <button class="bigBtn" id="openWheelFromCoverBtn">🎡 Spin!</button>
+    <button class="bigBtn" id="closeCoverBtn">Next show ➜</button>
+    <button class="bigBtn secondary" id="saveCoverBtn">📸 Photo</button>
+    <button class="bigBtn secondary" id="saveVideoBtn">🎬 Video</button>
   </div>
 </div>
 
 <!-- ============ 🎡 MYSTERY PRIZE WHEEL MODAL ============ -->
 <div id="wheelModal" class="funModal">
   <div class="funCard">
-    <div class="funTitle">🎡 Mystery Prize Wheel!</div>
+    <div class="funTitle">🎡 Prize wheel</div>
     <div class="funSub" id="wheelResult">Tap SPIN to win a surprise prize!</div>
     <div id="wheelStage">
       <div id="wheelPointer">▼</div>
       <canvas id="wheelCanvas" width="320" height="320"></canvas>
     </div>
     <div class="funBtns">
-      <button class="bigBtn" id="spinWheelBtn" style="margin-top:0;padding:12px 36px;font-size:22px">✨ SPIN! ✨</button>
+      <button class="bigBtn" id="spinWheelBtn">✨ Spin!</button>
       <button class="bigBtn secondary" id="closeWheelBtn">Done</button>
     </div>
   </div>
@@ -238,12 +335,12 @@
 <!-- ============ 📸 PHOTO BOOTH MODAL ============ -->
 <div id="boothModal" class="funModal">
   <div class="funCard boothCard">
-    <div class="funTitle">📸 Superstar Photo Booth</div>
+    <div class="funTitle">📸 Photo booth</div>
     <canvas id="boothCanvas" width="720" height="900"></canvas>
     <div id="boothFrames" class="tdRow" style="justify-content:center"></div>
     <div class="funBtns">
-      <button class="bigBtn" id="snapBoothBtn" style="margin-top:0;padding:11px 28px;font-size:19px">📸 SNAP &amp; SAVE!</button>
-      <button class="bigBtn secondary" id="closeBoothBtn">Back to Studio</button>
+      <button class="bigBtn" id="snapBoothBtn">📸 Save</button>
+      <button class="bigBtn secondary" id="closeBoothBtn">↶ Back</button>
     </div>
   </div>
 </div>
@@ -251,6 +348,6 @@
 
 <div id="confetti"></div>
 
-<script type="module" src="js/app.js?v=5"></script>
+<script type="module" src="js/app.js?v=9"></script>
 </body>
 </html>

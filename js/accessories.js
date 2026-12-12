@@ -1,4 +1,4 @@
-// Zoey's Runway v3 — High-Detail Chibi-Style Accessory Overlays (832x1248 coordinate space)
+// Zoey’s Sparkle Studio v3 — High-Detail Chibi-Style Accessory Overlays (832x1248 coordinate space)
 // Matches the warm dark-brown (#4b2d22) rounded outline & soft cel shading of doll/body.png
 
 export function renderBackAccessories(ctx, look) {
@@ -8,7 +8,7 @@ export function renderBackAccessories(ctx, look) {
   }
 }
 
-export function renderFrontAccessories(ctx, look) {
+export function renderFrontAccessories(ctx, look, hands = ctx) {
   const accs = look.accs || [];
   if (accs.includes("boa")) drawFeatherBoa(ctx);
   if (accs.includes("necklace")) drawGemNecklace(ctx);
@@ -17,8 +17,8 @@ export function renderFrontAccessories(ctx, look) {
   if (accs.includes("tiara")) drawPrincessTiara(ctx);
   if (accs.includes("heartsunglasses")) drawHeartSunglasses(ctx);
   if (accs.includes("starglasses")) drawStarSunglasses(ctx);
-  if (accs.includes("wand")) drawStarWand(ctx);
-  if (accs.includes("purse")) drawGlamPurse(ctx);
+  if (accs.includes("wand")) drawStarWand(hands);
+  if (accs.includes("purse")) drawGlamPurse(hands);
 }
 
 function drawButterflyWings(ctx) {

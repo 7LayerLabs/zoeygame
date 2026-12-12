@@ -1,10 +1,10 @@
 {
-  "name": "zoeys-runway-remotion-reel",
+  "name": "zoeys-sparkle-studio-remotion-reel",
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "studio": "remotion studio src/index.ts",
-    "render": "remotion render src/index.ts ZoeyHighlightReel out/zoey-reel.mp4"
+    "studio": "remotion studio src/index.ts --public-dir=../assets",
+    "render": "remotion render src/index.ts ZoeyHighlightReel out/zoeys-sparkle-studio.mp4 --public-dir=../assets"
   },
   "dependencies": {
     "react": "^19.0.0",

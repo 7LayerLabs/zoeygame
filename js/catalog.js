@@ -1,4 +1,4 @@
-// Zoey's Runway v3 — Expanded Palettes, Wardrobe, Themes, Venues & Rivals
+// Zoey’s Sparkle Studio v3 — Expanded Palettes, Wardrobe, Themes, Venues & Rivals
 export const COLORS = {
   // 24 Lip Shades (Nudes, Pinks, Corals, Reds, Berries, Purples, Metallics, Fantasy)
   lips: [
@@ -441,14 +441,17 @@ export const EXPRESSIONS = [
   { id: "smile", label: "😊 Sweet Smile" },
   { id: "grin",  label: "😄 Superstar Grin" },
   { id: "wink",  label: "😉 Cute Wink" },
-  { id: "kiss",  label: "😘 Blow Kiss" }
+  { id: "kiss",  label: "😘 Blow Kiss" },
+  { id: "joy",   label: "😆 Giggles" },
+  { id: "wow",   label: "😮 Wow!" }
 ];
 
 export const DEF_LOOK = {
   skin: ["#f2c19a", "peach"],
   iris: ["#6b4423", "brown"],
   eyeStyle: "classic",      // "classic" | "starry" | "sparkle"
-  expression: "smile",      // "smile" | "grin" | "wink" | "kiss"
+  expression: "smile",
+  walk: "bounce",
   hair: "long",
   hairc: ["#7a4a21", "light brown"],
   streak: true,
@@ -480,7 +483,10 @@ export const DEF_LOOK = {
   shoe: "slides",
   shoec: ["#ff5fa2", "pink"],
   accs: [],
-  pet: "none"
+  pet: "none",
+  paintedLips: false,
+  sketch: null,
+  customStamps: []
 };
 
 // 6 Playable Superstar Characters (each saves their own wardrobe & look!)
@@ -503,6 +509,7 @@ export const CHARACTERS = [
     pitch: 1.05,
     starter: Object.assign({}, DEF_LOOK, {
       skin: ["#8d5a3b", "brown"],
+      walk: "glide",
       iris: ["#a66a2c", "amber"],
       eyeStyle: "sparkle",
       expression: "grin",
@@ -535,6 +542,7 @@ export const CHARACTERS = [
     pitch: 1.18,
     starter: Object.assign({}, DEF_LOOK, {
       skin: ["#ffe6d0", "porcelain"],
+      walk: "groove",
       iris: ["#8338ec", "violet"],
       eyeStyle: "starry",
       expression: "wink",
@@ -570,6 +578,7 @@ export const CHARACTERS = [
     pitch: 1.15,
     starter: Object.assign({}, DEF_LOOK, {
       skin: ["#d9a06b", "tan"],
+      walk: "bounce",
       iris: ["#2d6a4f", "green"],
       eyeStyle: "sparkle",
       expression: "smile",
@@ -599,6 +608,7 @@ export const CHARACTERS = [
     pitch: 1.2,
     starter: Object.assign({}, DEF_LOOK, {
       skin: ["#ffe0c4", "fair"],
+      walk: "glide",
       iris: ["#ff5fa2", "rose star"],
       eyeStyle: "starry",
       expression: "kiss",
@@ -629,6 +639,7 @@ export const CHARACTERS = [
     pitch: 0.96,
     starter: Object.assign({}, DEF_LOOK, {
       skin: ["#c68958", "caramel"],
+      walk: "strut",
       iris: ["#3a86ff", "blue"],
       eyeStyle: "classic",
       expression: "grin",

@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ZoeysRunwayApp: App {
+struct ZoeysSparkleStudioApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

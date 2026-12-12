@@ -1,4 +1,5 @@
-// Zoey's Runway — Zero-Copy Rust WebAssembly Bridge (`vendor/zoey_wasm.wasm`)
+// Zoey’s Sparkle Studio — Zero-Copy Rust WebAssembly Bridge (`vendor/zoey_wasm.wasm`)
+import { mediaURL } from "./media.js";
 // Powers:
 //   #1: 60fps 2D Verlet Spring-Mesh Physics (bouncy ponytails, pigtails, gowns, tutus, capes & wings!)
 //   #2: Real-Time "Never-Outside-the-Lines" Finger-Paint Makeup Engine (Lips, Eyeshadow, Blush & Face Paint!)
@@ -109,14 +110,14 @@ function initMeshGL() {
 export async function loadZoeyWasm() {
   if (wasm) return true;
   try {
-    const resp = await fetch("vendor/zoey_wasm.wasm");
+    const resp = await fetch(mediaURL("vendor/zoey_wasm.wasm?v=6"));
     let inst;
     if (WebAssembly.instantiateStreaming) {
       try {
         const res = await WebAssembly.instantiateStreaming(resp, {});
         inst = res.instance;
       } catch (_) {
-        const bytes = await (await fetch("vendor/zoey_wasm.wasm")).arrayBuffer();
+        const bytes = await (await fetch(mediaURL("vendor/zoey_wasm.wasm?v=6"))).arrayBuffer();
         inst = (await WebAssembly.instantiate(bytes, {})).instance;
       }
     } else {
@@ -152,15 +153,18 @@ export function initWasmMasksFromBody(bodyImg) {
 
 // ---------- ENGINE #2: FINGER-PAINT MAKEUP BRUSH ----------
 
+let savedPaint = null;
+let pendingPaint = null;
 function syncPaintCanvasFromWasm() {
-  if (!wasm) return;
   const ptr = wasm.get_paint_rgba_ptr();
   const view = new Uint8ClampedArray(wasmMem.buffer, ptr, RGBA_BYTES);
-  paintCtx.putImageData(new ImageData(view, W, H), 0, 0);
+  // Every mask lies inside this rectangle. Leave the rest of the doll alone.
+  paintCtx.putImageData(new ImageData(view, W, H), 0, 0, 208, 232, 420, 350);
+  savedPaint = null;
 }
 
 export function paintMakeupStroke(x0, y0, x1, y1, opts = {}) {
-  if (!isWasmReady()) return;
+  if (!isWasmReady() || pendingPaint) return false;
   const hex = opts.hex || "#ff4d94";
   const isRainbow = String(hex).startsWith("url") || opts.rainbow ? 1 : 0;
   let r = 255, g = 77, b = 148;
@@ -173,16 +177,20 @@ export function paintMakeupStroke(x0, y0, x1, y1, opts = {}) {
   const strength = opts.strength != null ? opts.strength : 0.85;
   const zone = opts.zone || PAINT_ZONES.eyes;
   const mode = opts.mode != null ? opts.mode : BRUSH_MODES.airbrush;
-  const seed = (Math.random() * 100000) | 0;
-
-  wasm.paint_stroke(x0, y0, x1, y1, radius, r, g, b, strength, zone, mode, isRainbow, seed);
+  const seed = opts.seed ?? 0;
+  const dab = (from, to) => wasm.paint_stroke(from, y0, to, y1, radius, r, g, b, strength, zone, mode, isRainbow, seed);
+  const changed = dab(x0, x1);
+  const mirrored = opts.mirror && dab(835 - x0, 835 - x1);
+  if (!changed && !mirrored) return false;
   hasPaintPixels = true;
   syncPaintCanvasFromWasm();
+  return true;
 }
 
 export function clearFingerPaint() {
   if (!wasm) return;
   wasm.clear_paint();
+  pendingPaint = savedPaint = null;
   paintCtx.clearRect(0, 0, W, H);
   hasPaintPixels = false;
 }
@@ -196,30 +204,34 @@ export function getFingerPaintCanvas() {
 }
 
 export function serializeFingerPaint() {
+  if (pendingPaint) return pendingPaint.src;
   if (!hasPaintPixels) return null;
-  return paintCanvas.toDataURL("image/png");
+  return savedPaint ??= paintCanvas.toDataURL("image/png");
 }
 
-export function restoreFingerPaint(dataUrl) {
-  if (!wasm) return Promise.resolve();
-  if (!dataUrl) {
-    clearFingerPaint();
-    return Promise.resolve();
+export async function restoreFingerPaint(dataUrl) {
+  if (!wasm) return;
+  if (dataUrl && savedPaint === dataUrl) return;
+  clearFingerPaint();
+  if (!dataUrl) return;
+  // Rapid changes of star, closet look or undo can decode out of order.
+  // Keep the requested PNG available for saving until its pixels are ready.
+  const img = new Image();
+  pendingPaint = img;
+  img.src = dataUrl;
+  try {
+    await img.decode();
+    if (pendingPaint !== img) return;
+    paintCtx.drawImage(img, 0, 0, W, H);
+    const data = paintCtx.getImageData(0, 0, W, H).data;
+    new Uint8Array(wasmMem.buffer, wasm.get_paint_rgba_ptr(), RGBA_BYTES).set(data);
+    hasPaintPixels = true;
+    savedPaint = dataUrl;
+  } catch {
+    // A damaged save should still let the player paint a new look.
+  } finally {
+    if (pendingPaint === img) pendingPaint = null;
   }
-  return new Promise(resolve => {
-    const img = new Image();
-    img.onload = () => {
-      paintCtx.clearRect(0, 0, W, H);
-      paintCtx.drawImage(img, 0, 0, W, H);
-      const data = paintCtx.getImageData(0, 0, W, H).data;
-      const dst = new Uint8Array(wasmMem.buffer, wasm.get_paint_rgba_ptr(), RGBA_BYTES);
-      dst.set(data);
-      hasPaintPixels = true;
-      resolve();
-    };
-    img.onerror = () => resolve();
-    img.src = dataUrl;
-  });
 }
 
 // ---------- ENGINE #1: 2D VERLET SPRING-MESH PHYSICS ----------

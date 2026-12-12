@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Zoey's Runway — Studio Multi-Voice Neural Voiceover Generator
+Zoey’s Sparkle Studio — Studio Multi-Voice Neural Voiceover Generator
 Uses Microsoft Neural TTS (`edge-tts`) + `ffmpeg` normalization/compression to pre-render
 warm, natural, expressive MP3 voiceover clips for:
   - Runway Host:   en-US-AriaNeural (bright, warm, enthusiastic TV fashion host)
@@ -75,7 +75,7 @@ def build_lines():
     lines = {}
 
     # 1. Core Host Lines
-    lines["welcome_title"] = ("host", "Welcome to Zoey's Runway!")
+    lines["welcome_title"] = ("host", "Welcome to Zoey's Sparkle Studio!")
     lines["unlock_item"]   = ("host", "Yay! You unlocked something brand new!")
     lines["need_stars"]    = ("host", "Win a few more shows to earn stars for that one!")
     lines["fresh_start"]   = ("host", "All fresh and ready for a brand new look!")

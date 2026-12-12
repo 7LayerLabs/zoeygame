@@ -1,4 +1,4 @@
-// Zoey's Runway v3 — Procedural High-Res Seamless Fabric Pattern Generator
+// Zoey’s Sparkle Studio v3 — Procedural High-Res Seamless Fabric Pattern Generator
 // Renders crisp 512x512 tileable fabric textures sampled directly inside the WebGL shader!
 
 const PATTERN_CACHE = new Map();

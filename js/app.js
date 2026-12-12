@@ -1,28 +1,33 @@
-// Zoey's Runway v3 — Main Controller, Mobbin-Inspired Studio UI, State Machine & Career Loop
+// Zoey’s Sparkle Studio v3 — Main Controller, Mobbin-Inspired Studio UI, State Machine & Career Loop
 import {
   COLORS, DRESSCOL, SHOECOL, HAIRCOL, STREAKCOL, EYECOL, SKINCOL,
   PATTERNS, FITN, SHOEN, ACC_LIST, ACCN, THEMES, RIVALS, VENUES, LOCKED,
   DEF_LOOK, CHARACTERS, PETS, EXPRESSIONS
-} from "./catalog.js";
-import { compositeDoll, preloadDollAssets, isDollReady } from "./dollEngine.js";
-import { drawPet } from "./pets.js";
+} from "./catalog.js?v=7";
+import { compositeDoll, preloadDollAssets, isDollReady } from "./dollEngine.js?v=9";
+import { createSketchbook } from "./sketchbook.js?v=9";
+import { preview, pictureChoice, trayNavigation } from "./wardrobe.js?v=9";
+import { drawIcons, setIcon } from "./icons.js?v=9";
+import { applicator, choiceRow, moveApplicator } from "./vanity.js";
+import { drawPet } from "./pets.js?v=9";
 import {
   PAINT_ZONES, BRUSH_MODES,
   paintMakeupStroke, clearFingerPaint, hasFingerPaint,
   serializeFingerPaint, restoreFingerPaint,
   triggerPhysicsJolt, applySwipePhysics, stepWasmPhysics, isPhysicsSimulating
-} from "./wasmBridge.js";
+} from "./wasmBridge.js?v=6";
 import {
   unlockAudio, ding, sparkleChime, fanfare, applause,
   playVoice, playVoiceSeq, stopVoice, waitVoice, prefetchVoice,
-  setMuted, isMuted, haptic, stopRunwayMusic,
+  setMuted, isMuted, haptic, startRunwayMusic, stopRunwayMusic,
   DJ_TRACKS, setTrack, getTrack, popNote, petChirp, wheelTick
-} from "./audio.js?v=5";
-import { Runway3D } from "./runway3d.js?v=5";
+} from "./audio.js?v=9";
+import { walks } from "./motion.js";
+import { Runway3D } from "./runway3d.js?v=9";
 import {
   exportMagazineCoverPNG, exportRunwayHighlightVideo,
   BOOTH_FRAMES, renderPhotoBoothCanvas, downloadPhotoBoothPNG
-} from "./exporter.js?v=5";
+} from "./exporter.js?v=9";
 
 const $ = id => document.getElementById(id);
 const rand = arr => arr[Math.floor(Math.random() * arr.length)];
@@ -30,16 +35,26 @@ const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const clone = obj => JSON.parse(JSON.stringify(obj));
 
+drawIcons();
+const updateTrayArrow = trayNavigation($("trayContent"), $("moreItems"));
+const testing = new URLSearchParams(location.search).has("test");
+$("testToggleBtn").hidden = !testing;
+
 function showScreen(id) {
+  stopDemo();
+  $("muteBtn").hidden = id === "screen-studio";
+  $("showSettings").close();
+  $("studioMenu").close();
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("on"));
   $(id).classList.add("on");
 }
 
 // ---------- Persistent State (Per-Character Saved Looks!) ----------
+// Keep the original key so returning players still have their closet and drawings.
 const SAVE_KEY = "zoeyRunway4";
 let S = {
   venue: 0, wins: 0, stars: 6, trophies: [], unlocked: [],
-  legend: false, charId: "zoey", looks: {}, lastTheme: "", lookbook: []
+  legend: false, charId: "zoey", looks: {}, lastTheme: "", lookbook: [], sketches: []
 };
 try {
   const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem("zoeyRunway3") || localStorage.getItem("zoeyRunway2");
@@ -76,17 +91,22 @@ let poppedStarsCount = 0;
 let activeStamp = null; // null | "💖" | "⭐" | "🦋" | "🌸" | "💎" | "🌈"
 // Rust WASM Finger-Paint Brush State
 let fingerPaintOn = false;
+let mirrorBrush = true;
+let strokeSeed = 0;
+let strokeStart = null;
 let brushZone = "eyes";        // "eyes" | "lips" | "cheeks" | "face"
 let brushTool = "airbrush";    // "airbrush" | "glitter" | "rainbow" | "eraser"
 let brushSize = 28;            // 16 | 28 | 44
-let brushColor = ["#ff4d94", "pink"];
+let brushColor = COLORS.shadow[8];
 let studioPhysRaf = null;
 let activeBoothFrame = "hearts";
 let starSpawnTimer = null;
 let undoStack = [];
 let peekingBare = false;
-let currentTab = "makeup";
-let currentSub = "lips";
+let currentTab = "clothes";
+let currentSub = "fit";
+let challenge = false;
+let saidWelcome = false;
 let runwayAbort = false;
 
 const runway3d = new Runway3D($("screen-runway"));
@@ -96,22 +116,26 @@ function saveState() {
   const copy = clone(zoey);
   copy.fingerPaintData = serializeFingerPaint();
   S.looks[curChar().id] = copy;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (_) {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); }
+  catch { showShadeToast("Storage full. This look is only saved until you close the game."); }
 }
 
 async function selectCharacter(charId, announce = true) {
   saveState();
+  clearTimeout(reactionTimer);
+  reaction = null;
   S.charId = charId;
   const fresh = loadCharLook(charId);
   Object.keys(zoey).forEach(k => delete zoey[k]);
   Object.assign(zoey, fresh);
-  await restoreFingerPaint(zoey.fingerPaintData || null);
   undoStack = [];
+  await restoreFingerPaint(zoey.fingerPaintData || null);
+  if (S.charId !== charId) return;
   saveState();
   refreshZoey(false);
   joltStudioPhysics(7, -6);
   renderTitleChars();
-  renderTestChars();
+  if (testing) renderTestChars();
   if ($("screen-studio").classList.contains("on")) renderTray();
   if ($("screen-runway").classList.contains("on")) {
     $("walkerName").textContent = curChar().name + (runwayAbort ? " (Walk Loop)" : "");
@@ -119,7 +143,7 @@ async function selectCharacter(charId, announce = true) {
   }
   if (announce) {
     sparkleChime();
-    showShadeToast(curChar().emoji + " Playing as " + curChar().name + "!");
+    if ($("screen-studio").classList.contains("on")) showShadeToast(curChar().name + "!");
     playVoice("starring_" + curChar().id);
   }
 }
@@ -143,14 +167,14 @@ function startStudioPhysicsLoop() {
     lastT = now;
     const keepGoing = stepWasmPhysics(dt, 0, 0, 0, now * 0.001);
     if ($("screen-studio").classList.contains("on") && isDollReady()) {
-      compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount, { usePhysics: true });
+      refreshZoey(false);
     }
     if (keepGoing && $("screen-studio").classList.contains("on")) {
       studioPhysRaf = requestAnimationFrame(step);
     } else {
       studioPhysRaf = null;
       if ($("screen-studio").classList.contains("on") && isDollReady()) {
-        compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount, { usePhysics: false });
+        refreshZoey(false);
       }
     }
   };
@@ -164,11 +188,22 @@ function joltStudioPhysics(ix = 0, iy = -6.5) {
 
 // ---------- Live Doll Rendering + Realistic Blink Loop ----------
 let blinkAmount = 0;
+let reaction = null;
+let reactionTimer = null;
+
+// Temporary responses stay separate from the look, closet and undo stack.
+function respond(expression, ms = 650) {
+  clearTimeout(reactionTimer);
+  reaction = expression;
+  refreshZoey(false);
+  if (expression) reactionTimer = setTimeout(() => respond(null), ms);
+}
 
 function getDisplayLook() {
-  if (!peekingBare) return zoey;
+  if (!peekingBare) return reaction ? { ...zoey, expression:reaction } : zoey;
   return Object.assign(clone(zoey), {
-    lips: null, shadow: null, blush: null, highlighter: false,
+    lips: null, shadow: null, blush: null, highlighter: false, customStamps: [],
+    sketch: zoey.sketch && {...zoey.sketch, cheeks:false},
     linerStyle: "none", lashStyle: "natural", glit: false, frk: false,
     gem: false, hearts: false, stickers: false, butterflyCheek: false, undereyeGlam: false
   });
@@ -180,6 +215,7 @@ function refreshZoey(save = true) {
     usePhysics: isPhysicsSimulating(),
     includeFingerPaint: !peekingBare
   });
+  $("undoBtn").disabled = !undoStack.length;
   if (save) saveState();
 }
 
@@ -193,9 +229,9 @@ function scheduleBlink() {
       const step = now => {
         const p = Math.min(1, (now - start) / dur);
         blinkAmount = Math.sin(p * Math.PI);
-        compositeDoll($("studioCanvas"), getDisplayLook(), blinkAmount);
+        refreshZoey(false);
         if (p < 1) requestAnimationFrame(step);
-        else { blinkAmount = 0; compositeDoll($("studioCanvas"), getDisplayLook(), 0); }
+        else { blinkAmount = 0; refreshZoey(false); }
       };
       requestAnimationFrame(step);
     }
@@ -221,19 +257,6 @@ function spawnSparkles(zone = "face", col = "#ffd60a") {
   vp.classList.remove("pop");
   void vp.offsetWidth;
   vp.classList.add("pop");
-
-  // Animated Cosmetic Applicator Swoop right on the applied facial zone!
-  const toolIcons = { lips: "💄", eyes: "🖌️", cheeks: "🌸" };
-  if (toolIcons[zone]) {
-    const ba = $("brushAnim");
-    if (ba) {
-      ba.textContent = toolIcons[zone];
-      ba.style.top = zone === "lips" ? "55%" : (zone === "eyes" ? "36%" : "49%");
-      ba.classList.remove("swoop");
-      void ba.offsetWidth;
-      ba.classList.add("swoop");
-    }
-  }
 
   // Zone positions in viewport percentages (adjusted for zoom)
   const isFace = vp.classList.contains("zoom-face");
@@ -265,25 +288,60 @@ function spawnSparkles(zone = "face", col = "#ffd60a") {
   }
 }
 
+const openSketchbook = createSketchbook((page, color, enterContest) => {
+  pushUndo();
+  zoey.dress = color;
+  zoey.sketch = page.solid ? null : page;
+  zoey.pat = page.solid ? null : ["sketch", "hand-drawn"];
+  const paths = JSON.stringify(page.strokes);
+  const sameDrawing = ({ page: old, color: fabric }) => old.flower === page.flower &&
+    color[0] === fabric[0] && JSON.stringify(old.strokes) === paths;
+  S.sketches = [{page,color}, ...S.sketches.filter(item => !sameDrawing(item))];
+  chooseTab("clothes");
+  refreshZoey();
+  if (enterContest) {
+    if (challenge) $("runwayBtn").click();
+    else startRound(true, true);
+    return;
+  }
+  spawnSparkles("outfit", color[0]);
+  respond("joy");
+});
+$("sketchBtn").onclick = () => openSketchbook(zoey, S.sketches, S.charId, challenge ? theme.name : "");
+
 // ---------- Unlockables ----------
 function lockKey(key, id) { return key + ":" + id; }
 function isLocked(key, id) {
   const k = lockKey(key, id);
   return LOCKED[k] !== undefined && !S.unlocked.includes(k);
 }
+// Spend earned stars only after a separate tap on the price.
+function confirmChoice(title, detail, yes, onYes) {
+  $("choiceTitle").textContent = title;
+  $("choiceDetail").textContent = detail;
+  $("choiceOK").textContent = yes;
+  $("choiceOK").onclick = () => {
+    $("choiceDialog").close();
+    onYes();
+  };
+  $("choiceDialog").showModal();
+}
+
 function tryUnlock(el, key, id, displayName) {
   const k = lockKey(key, id);
   const cost = LOCKED[k];
   if (S.stars >= cost) {
-    S.stars -= cost;
-    S.unlocked.push(k);
-    saveState();
-    refreshHud();
-    fanfare();
-    confettiBurst();
-    playVoice("unlock_item");
-    showShadeToast("★ Unlocked " + (displayName || id) + "!");
-    return true;
+    confirmChoice("Unlock " + (displayName || id) + "?", "You have " + S.stars + " ⭐", "Use " + cost + " ⭐", () => {
+      if (!isLocked(key,id) || S.stars < cost) return;
+      S.stars -= cost;
+      S.unlocked.push(k);
+      refreshHud();
+      el.click();
+      fanfare();
+      confettiBurst();
+      playVoice("unlock_item");
+    });
+    return false;
   }
   el.classList.add("shake");
   setTimeout(() => el.classList.remove("shake"), 420);
@@ -297,11 +355,11 @@ function tryUnlock(el, key, id, displayName) {
 // ---------- Studio Tabs & Sub-Pills (6-Year-Old Friendly!) ----------
 const SUB_CONFIG = {
   makeup: [
-    { id: "paint",  label: "🖌️ Paint!" },
     { id: "lips",   label: "💋 Lips" },
     { id: "eyes",   label: "👁️ Eyes" },
     { id: "cheeks", label: "🌸 Blush" },
-    { id: "extras", label: "✨ Stickers" }
+    { id: "extras", label: "🦋 Stickers" },
+    { id: "paint",  label: "🖌️ Paint" }
   ],
   hair: [
     { id: "hstyle", label: "✂️ Cuts" },
@@ -324,12 +382,15 @@ const SUB_CONFIG = {
     { id: "pets",   label: "🐶 Pick a Pet Friend!" }
   ],
   cast: [
-    { id: "stars",  label: "🌟 Stars & Mood" },
+    { id: "stars",  label: "🌟 Stars & Walks" },
     { id: "saved",  label: "📸 My Closet" }
   ]
 };
 
 function setZoom(mode) {
+  const closer = mode === "full";
+  $("zoomBtn").setAttribute("aria-label", closer ? "See the face" : "See the whole look");
+  setIcon($("zoomBtn"), closer ? "zoomIn" : "zoomOut");
   const vp = $("studioViewport");
   vp.classList.remove("zoom-face", "zoom-head", "zoom-full");
   vp.classList.add("zoom-" + mode);
@@ -343,7 +404,8 @@ function makeColorSwatches(items, currentVal, onPick, opts = {}) {
   grid.className = "swatchGrid";
 
   if (opts.clearable) {
-    const cl = document.createElement("div");
+    const cl = document.createElement("button");
+    cl.setAttribute("aria-label", "No color");
     cl.className = "sw clear" + (!currentVal ? " picked" : "");
     cl.title = "None";
     cl.onclick = () => {
@@ -358,7 +420,8 @@ function makeColorSwatches(items, currentVal, onPick, opts = {}) {
 
   for (const item of items) {
     const [val, name] = item;
-    const sw = document.createElement("div");
+    const sw = document.createElement("button");
+    sw.setAttribute("aria-label", name);
     sw.className = "sw";
     sw.title = name;
     if (val === "auto") {
@@ -385,12 +448,19 @@ function makeColorSwatches(items, currentVal, onPick, opts = {}) {
       if (opts.lockGroup && isLocked(opts.lockGroup, name)) {
         if (!tryUnlock(sw, opts.lockGroup, name, name)) return;
       }
-      pushUndo();
+      if (!opts.brush) pushUndo();
       onPick(item);
+      if (opts.brush) {
+        grid.querySelector(".picked")?.classList.remove("picked");
+        sw.classList.add("picked");
+        ding(800, .1);
+        return;
+      }
       sparkleChime();
       spawnSparkles(opts.zone || "face", val);
       showShadeToast(name);
       renderTray();
+      if (currentTab === "makeup" && ["lips","eyes","cheeks"].includes(currentSub)) showStroke(currentSub,val);
     };
     grid.appendChild(sw);
   }
@@ -401,58 +471,157 @@ function renderSubPills() {
   const subs = SUB_CONFIG[currentTab] || [];
   if (!subs.find(s => s.id === currentSub)) currentSub = subs[0].id;
   const bar = $("subPills");
+  bar.hidden = subs.length <= 1;
   bar.replaceChildren();
   for (const s of subs) {
     const b = document.createElement("button");
     b.className = "subPill" + (s.id === currentSub ? " on" : "");
-    b.textContent = s.label;
+    const [emoji, ...words] = s.label.split(" ");
+    b.innerHTML = "<span>" + emoji + "</span>" + words.join(" ");
+    b.setAttribute("aria-pressed", s.id === currentSub);
     b.onclick = () => {
       currentSub = s.id;
       ding(720, 0.16);
-      if (s.id === "paint") {
-        fingerPaintOn = true;
-        activeStamp = null;
-        $("studioCanvas").classList.add("paintCursor");
-        setZoom("face");
-      } else if (!isWideStudio()) {
-        fingerPaintOn = false;
-        $("studioCanvas").classList.remove("paintCursor");
-      }
+      setBrush(s.id === "paint");
+      $("trayContent").scrollTop = 0;
       if (s.id === "shoes" || s.id === "fit" || s.id === "dcol" || s.id === "pat" || s.id === "flair" || s.id === "pets") setZoom("full");
       else if (s.id === "hstyle" || s.id === "hcolor" || s.id === "hstreak" || s.id === "head") setZoom("head");
-      else if (s.id === "paint" || s.id === "lips" || s.id === "eyes" || s.id === "cheeks" || s.id === "jewel" || s.id === "stars") setZoom("face");
+      else if (s.id === "paint" || s.id === "lips" || s.id === "eyes" || s.id === "cheeks" || s.id === "jewel" || s.id === "extras" || s.id === "eyeskin") setZoom("face");
+      else setZoom("full");
       renderSubPills();
       renderTray();
+      if (s.id === "paint") showStroke(brushZone);
     };
     bar.appendChild(b);
   }
 }
 
-function isWideStudio() {
-  return window.innerWidth >= 860;
+// Model the gesture without painting over the child's work.
+let demoTimer;
+let demoMotion;
+function stopDemo() {
+  clearTimeout(demoTimer);
+  demoMotion?.cancel();
+  $("brushAnim").classList.remove("active");
+}
+
+function showStroke(zone, color = brushColor[0]) {
+  stopDemo();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  demoTimer = setTimeout(() => {
+    if (activePointerId !== null || !$("screen-studio").classList.contains("on")) return;
+    const el = $("brushAnim");
+    const r = $("studioCanvas").getBoundingClientRect();
+    const [cx,cy,dx,dy] = {
+      eyes:[304,385,45,-7], lips:[391,478,54,5], cheeks:[277,479,43,-22], face:[270,459,40,22]
+    }[zone];
+    el.innerHTML = applicator(zone,"airbrush",color);
+    moveApplicator(el,{ clientX:r.left + cx*r.width/832, clientY:r.top + cy*r.height/1248 },{x:500});
+    const dist = "translate(" + dx*r.width/832 + "px," + dy*r.height/1248 + "px)";
+    demoMotion = el.animate([{opacity:0},{opacity:1,offset:.18},{transform:dist,offset:.78},{transform:dist,opacity:0}],
+      {duration:900, easing:"ease-in-out"});
+    demoMotion.onfinish = () => el.classList.remove("active");
+  }, 260);
+}
+
+function setBrush(enabled) {
+  stopDemo();
+  fingerPaintOn = enabled;
+  activeStamp = null;
+  $("studioCanvas").classList.remove("stampCursor");
+  $("studioCanvas").classList.toggle("paintCursor", enabled);
+  $("brushAnim").classList.remove("active");
+  if (enabled) setZoom("face");
+}
+
+function renderBrush(tray) {
+  const activate = () => { setBrush(true); ding(780,.12); renderTray(); };
+  const palette = id => id === "cheeks" ? COLORS.blush : id === "lips" ? COLORS.lips : COLORS.shadow;
+  choiceRow(tray, [["eyes","👁 Eyes"],["lips","💄 Lips"],["cheeks","🌸 Blush"],["face","🎨 Art"]],
+    fingerPaintOn ? brushZone : null, id => {
+      brushZone = id;
+      brushColor = palette(id)[{eyes:8,lips:6,cheeks:3,face:12}[id]];
+      if (brushTool === "eraser") brushTool = "airbrush";
+      activate();
+      showStroke(brushZone);
+    }, "Paint area");
+  const grid = makeColorSwatches(palette(brushZone), brushColor, shade => {
+    brushColor = shade;
+    if (brushTool === "eraser" || brushTool === "rainbow") {
+      brushTool = "airbrush";
+      renderTray();
+    }
+    setBrush(true);
+  }, {brush: true});
+  grid.classList.add("brushPalette");
+  tray.append(grid);
+  choiceRow(tray, [["airbrush","Soft"],["glitter","✨ Glitter"],["rainbow","🌈 Rainbow"],["eraser","Eraser"]],
+    brushTool, id => { brushTool = id; activate(); }, "Brush finish");
+  const tools = document.createElement("div");
+  tools.className = "brushUtilities";
+  choiceRow(tools, [[14,"S"],[28,"M"],[44,"L"]], brushSize, n => {
+    brushSize = n; activate();
+  }, "Brush size");
+  const pair = brushZone === "eyes" || brushZone === "cheeks";
+  const mirror = document.createElement("button");
+  mirror.className = "miniPill" + (mirrorBrush ? " on" : "");
+  mirror.textContent = mirrorBrush ? "✓ Both sides" : "One side";
+  mirror.setAttribute("aria-pressed", mirrorBrush);
+  mirror.onclick = () => { mirrorBrush = !mirrorBrush; activate(); };
+  if (pair) tools.append(mirror);
+  const wipe = document.createElement("button");
+  wipe.className = "miniPill";
+  wipe.textContent = "Wipe";
+  wipe.title = "Remove brush strokes";
+  wipe.disabled = !hasFingerPaint();
+  wipe.onclick = () => {
+    pushUndo();
+    clearFingerPaint();
+    zoey.paintedLips = false;
+    refreshZoey();
+    renderTray();
+  };
+  tools.append(wipe);
+  tray.append(tools);
+  const hint = document.createElement("p");
+  hint.className = "brushExamples";
+  hint.textContent = !fingerPaintOn ? "Pick a brush or color to start." : {
+    eyes: "Brush above the eyes.",
+    lips: "Paint the smile.",
+    cheeks: "Brush the cheeks.",
+    face: "Draw on the face."
+  }[brushZone];
+  tray.prepend(hint);
 }
 
 function renderTray() {
   const outer = $("trayContent");
+  const oldScroll = outer.querySelector(".brushPalette")?.scrollLeft || 0;
   outer.replaceChildren();
 
-  const subs = SUB_CONFIG[currentTab] || [];
-  const toRender = isWideStudio() ? subs : subs.filter(s => s.id === currentSub);
-  if (!toRender.length && subs.length) toRender.push(subs[0]);
-
-  for (const sub of toRender) {
-    let tray = outer;
-    if (isWideStudio() && subs.length > 1) {
-      const card = document.createElement("div");
-      card.className = "vanityCard";
-      const heading = document.createElement("div");
-      heading.className = "vanityTitle";
-      heading.textContent = sub.label;
-      card.appendChild(heading);
-      outer.appendChild(card);
-      tray = card;
+  renderSubSection(outer, currentTab, currentSub);
+  // Keep the colors in easy reach. Finishes and detail tools follow them.
+  if (currentTab === "makeup" && ["lips","eyes","cheeks"].includes(currentSub)) {
+    const colors = outer.querySelectorAll(".swatchGrid");
+    outer.prepend(currentSub === "eyes" ? colors[colors.length-1] : colors[0]);
+  }
+  outer.querySelectorAll(".picCard,.itemCard,.starCard,.sw,.miniPill").forEach(el => {
+    if (!el.hasAttribute("aria-pressed") && !el.hasAttribute("aria-haspopup") && !el.classList.contains("miniPill")) {
+      el.setAttribute("aria-pressed", el.classList.contains("picked"));
     }
-    renderSubSection(tray, currentTab, sub.id);
+  });
+  updateTrayArrow();
+  const palette = outer.querySelector(".brushPalette");
+  if (palette) {
+    palette.scrollLeft = oldScroll;
+    const active = palette.querySelector(".picked");
+    if (active && palette.scrollWidth > palette.clientWidth) {
+      const bounds = palette.getBoundingClientRect();
+      const swatch = active.getBoundingClientRect();
+      if (swatch.left < bounds.left + 4 || swatch.right > bounds.right - 4) {
+        palette.scrollLeft += swatch.left + swatch.width / 2 - bounds.left - bounds.width / 2;
+      }
+    }
   }
 }
 
@@ -460,107 +629,7 @@ function renderSubSection(tray, tab, subId) {
   // ===== MAKEUP =====
   if (tab === "makeup") {
     if (subId === "paint") {
-      // Rust WASM "Never-Outside-the-Lines" Finger-Paint Brush!
-      const banner = document.createElement("div");
-      banner.className = "paintBanner";
-      const tgl = document.createElement("button");
-      tgl.className = "miniPill" + (fingerPaintOn ? " on" : "");
-      tgl.textContent = fingerPaintOn ? "🖌️ Finger Paint: ON (Drag on Face!)" : "🖌️ Turn On Finger-Paint Brush";
-      tgl.onclick = () => {
-        fingerPaintOn = !fingerPaintOn;
-        if (fingerPaintOn) { activeStamp = null; setZoom("face"); }
-        $("studioCanvas").classList.toggle("paintCursor", fingerPaintOn);
-        $("studioCanvas").classList.remove("stampCursor");
-        sparkleChime();
-        showShadeToast(fingerPaintOn ? "🖌️ Drag your finger on " + curChar().name + "'s face!" : "Swipe mode: ruffle hair & dress!");
-        renderTray();
-      };
-      banner.appendChild(tgl);
-
-      if (hasFingerPaint()) {
-        const wipe = document.createElement("button");
-        wipe.className = "miniPill";
-        wipe.textContent = "🗑 Wipe Paint";
-        wipe.onclick = () => {
-          pushUndo();
-          clearFingerPaint();
-          refreshZoey();
-          ding(440, 0.18);
-          renderTray();
-        };
-        banner.appendChild(wipe);
-      }
-      tray.appendChild(banner);
-
-      // 1. Stay-Inside-the-Lines Zone Selector
-      const zStrip = document.createElement("div");
-      zStrip.className = "controlStrip";
-      zStrip.innerHTML = `<span class="stripLabel">Stay Inside</span>`;
-      for (const [zid, zlbl] of [
-        ["eyes", "👁️ Eyeshadow"],
-        ["lips", "💋 Lipstick"],
-        ["cheeks", "🌸 Cheeks"],
-        ["face", "🦋 Face Paint"]
-      ]) {
-        const p = document.createElement("button");
-        p.className = "miniPill" + (brushZone === zid ? " on" : "");
-        p.textContent = zlbl;
-        p.onclick = () => {
-          brushZone = zid;
-          fingerPaintOn = true;
-          activeStamp = null;
-          setZoom("face");
-          $("studioCanvas").classList.add("paintCursor");
-          ding(860, 0.15);
-          showShadeToast("Stay inside " + zlbl + "!");
-          renderTray();
-        };
-        zStrip.appendChild(p);
-      }
-      tray.appendChild(zStrip);
-
-      // 2. Brush Magic Tool & Size Selector
-      const tStrip = document.createElement("div");
-      tStrip.className = "controlStrip";
-      tStrip.innerHTML = `<span class="stripLabel">Brush</span>`;
-      for (const [tid, tlbl] of [
-        ["airbrush", "🖌️ Soft"],
-        ["glitter", "✨ Glitter"],
-        ["rainbow", "🌈 Rainbow"],
-        ["eraser", "🧽 Eraser"]
-      ]) {
-        const p = document.createElement("button");
-        p.className = "miniPill" + (brushTool === tid ? " on" : "");
-        p.textContent = tlbl;
-        p.onclick = () => {
-          brushTool = tid;
-          fingerPaintOn = true;
-          activeStamp = null;
-          setZoom("face");
-          $("studioCanvas").classList.add("paintCursor");
-          sparkleChime();
-          renderTray();
-        };
-        tStrip.appendChild(p);
-      }
-      for (const [sz, slbl] of [[16, "S"], [28, "M"], [44, "L"]]) {
-        const sp = document.createElement("button");
-        sp.className = "miniPill" + (brushSize === sz ? " on" : "");
-        sp.textContent = slbl;
-        sp.onclick = () => { brushSize = sz; fingerPaintOn = true; ding(740, 0.12); renderTray(); };
-        tStrip.appendChild(sp);
-      }
-      tray.appendChild(tStrip);
-
-      // 3. Paint Color Swatches
-      tray.appendChild(makeColorSwatches(COLORS.shadow, brushColor, val => {
-        brushColor = val || ["#ff4d94", "pink"];
-        if (brushTool === "eraser") brushTool = String(brushColor[0]).startsWith("url") ? "rainbow" : "airbrush";
-        fingerPaintOn = true;
-        activeStamp = null;
-        setZoom("face");
-        $("studioCanvas").classList.add("paintCursor");
-      }, { zone: brushZone === "lips" ? "lips" : (brushZone === "cheeks" ? "cheeks" : "eyes") }));
+      renderBrush(tray);
     }
 
     else if (subId === "lips") {
@@ -581,6 +650,7 @@ function renderSubSection(tray, tab, subId) {
       const rw = document.createElement("label");
       rw.className = "rangeWrap";
       rw.innerHTML = `<span>Strength</span><input type="range" min="0.35" max="1" step="0.05" value="${zoey.lipIntensity}">`;
+      rw.querySelector("input").onpointerdown = pushUndo;
       rw.querySelector("input").oninput = e => {
         zoey.lipIntensity = parseFloat(e.target.value);
         refreshZoey();
@@ -641,10 +711,6 @@ function renderSubSection(tray, tab, subId) {
         }, { zone: "eyes" }));
       }
 
-      const sLabel = document.createElement("div");
-      sLabel.className = "stripLabel";
-      sLabel.textContent = "Eyeshadow Palette (25 Shades)";
-      tray.appendChild(sLabel);
       tray.appendChild(makeColorSwatches(COLORS.shadow, zoey.shadow, val => {
         zoey.shadow = val; refreshZoey();
       }, { clearable: true, zone: "eyes" }));
@@ -655,7 +721,7 @@ function renderSubSection(tray, tab, subId) {
       strip.className = "controlStrip";
       const hlBtn = document.createElement("button");
       hlBtn.className = "miniPill" + (zoey.highlighter ? " on" : "");
-      hlBtn.textContent = "✨ Dewy Highlighter";
+      hlBtn.textContent = "✨ Glow";
       hlBtn.onclick = () => {
         pushUndo(); zoey.highlighter = !zoey.highlighter; refreshZoey();
         sparkleChime(); spawnSparkles("cheeks", "#fff3b0"); renderTray();
@@ -665,6 +731,7 @@ function renderSubSection(tray, tab, subId) {
       const rw = document.createElement("label");
       rw.className = "rangeWrap";
       rw.innerHTML = `<span>Blush Glow</span><input type="range" min="0.3" max="1" step="0.05" value="${zoey.blushIntensity}">`;
+      rw.querySelector("input").onpointerdown = pushUndo;
       rw.querySelector("input").oninput = e => {
         zoey.blushIntensity = parseFloat(e.target.value);
         refreshZoey();
@@ -672,10 +739,6 @@ function renderSubSection(tray, tab, subId) {
       strip.appendChild(rw);
       tray.appendChild(strip);
 
-      const blLabel = document.createElement("div");
-      blLabel.className = "stripLabel";
-      blLabel.textContent = "Airbrushed Blush (16 Shades)";
-      tray.appendChild(blLabel);
       tray.appendChild(makeColorSwatches(COLORS.blush, zoey.blush, val => {
         zoey.blush = val; refreshZoey();
       }, { clearable: true, zone: "cheeks" }));
@@ -715,7 +778,7 @@ function renderSubSection(tray, tab, subId) {
 
       const nLabel = document.createElement("div");
       nLabel.className = "stripLabel";
-      nLabel.textContent = "Tap-to-Stamp Stickers (Pick one, then TAP Zoey's face!)";
+      nLabel.textContent = "Pick a stamp. Tap the face!";
       tray.appendChild(nLabel);
 
       const stStrip = document.createElement("div");
@@ -725,6 +788,7 @@ function renderSubSection(tray, tab, subId) {
         p.className = "miniPill" + (activeStamp === val ? " on" : "");
         p.textContent = lbl;
         p.onclick = () => {
+          setBrush(false);
           activeStamp = val;
           $("studioCanvas").classList.toggle("stampCursor", !!val);
           ding(val ? 960 : 460, 0.16);
@@ -746,7 +810,7 @@ function renderSubSection(tray, tab, subId) {
 
       const nailLabel = document.createElement("div");
       nailLabel.className = "stripLabel";
-      nailLabel.textContent = "Glossy Nail Polish (16 Shades)";
+      nailLabel.textContent = "Nails";
       tray.appendChild(nailLabel);
       tray.appendChild(makeColorSwatches(COLORS.nails, zoey.nails, val => {
         zoey.nails = val; setZoom("full"); refreshZoey();
@@ -765,13 +829,7 @@ function renderSubSection(tray, tab, subId) {
       const grid = document.createElement("div");
       grid.className = "cardGrid";
       for (const [id, lbl] of styles) {
-        const b = document.createElement("button");
-        b.className = "picCard" + (zoey.hair === id ? " picked" : "");
-        b.innerHTML = `<div class="picThumb hairThumb"><canvas width="832" height="1248"></canvas></div><span class="picLbl">${lbl}</span>`;
-        if (isDollReady()) {
-          const previewLook = Object.assign(clone(zoey), { hair: id, accs: [], pet: "none" });
-          compositeDoll(b.querySelector("canvas"), previewLook, 0, { includePet: false });
-        }
+        const b = pictureChoice(lbl, { ...zoey, hair: id }, "hair", zoey.hair === id);
         b.onclick = () => {
           pushUndo(); zoey.hair = id; setZoom("head"); refreshZoey();
           joltStudioPhysics(10, -7);
@@ -832,10 +890,17 @@ function renderSubSection(tray, tab, subId) {
       ];
       const grid = document.createElement("div");
       grid.className = "cardGrid";
+      // Put the sketchbook where a child looks for outfits.
+      const create = document.createElement("button");
+      create.id = "drawOutfitBtn";
+      create.className = "picCard";
+      create.setAttribute("aria-haspopup", "dialog");
+      create.innerHTML = '<span class="picThumb"><span></span></span><span class="picLbl">Draw yours!</span>';
+      setIcon(create.querySelector(".picThumb span"), "draw");
+      create.onclick = () => $("sketchBtn").click();
+      grid.append(create);
       for (const [id, em, lbl] of fits) {
-        const b = document.createElement("button");
-        b.className = "itemCard" + (zoey.style === id ? " picked" : "");
-        b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
+        const b = pictureChoice(lbl, { ...zoey, style: id }, "dress", zoey.style === id);
         b.onclick = () => {
           pushUndo(); zoey.style = id; refreshZoey();
           joltStudioPhysics(9, -6);
@@ -849,7 +914,7 @@ function renderSubSection(tray, tab, subId) {
       strip.className = "controlStrip";
       const shBtn = document.createElement("button");
       shBtn.className = "miniPill" + (zoey.dressShimmer ? " on" : "");
-      shBtn.textContent = "✨ Glitter Shimmer Fabric";
+      shBtn.textContent = "✨ Glitter";
       shBtn.onclick = () => { pushUndo(); zoey.dressShimmer = !zoey.dressShimmer; refreshZoey(); sparkleChime(); renderTray(); };
       strip.appendChild(shBtn);
       tray.appendChild(strip);
@@ -861,10 +926,15 @@ function renderSubSection(tray, tab, subId) {
       const grid = document.createElement("div");
       grid.className = "cardGrid";
 
+      const sketchBtn = document.createElement("button");
+      sketchBtn.className = "itemCard" + (zoey.sketch ? " picked" : "");
+      sketchBtn.textContent = "🎨 Sketchbook";
+      sketchBtn.onclick = $("sketchBtn").onclick;
+      grid.append(sketchBtn);
       const noneBtn = document.createElement("button");
       noneBtn.className = "itemCard" + (!zoey.pat ? " picked" : "");
       noneBtn.innerHTML = `<span class="itemEmoji">🚫</span>Solid Color`;
-      noneBtn.onclick = () => { pushUndo(); zoey.pat = null; refreshZoey(); ding(460, 0.2); renderTray(); };
+      noneBtn.onclick = () => { pushUndo(); zoey.sketch = null; zoey.pat = null; refreshZoey(); ding(460, 0.2); renderTray(); };
       grid.appendChild(noneBtn);
 
       for (const [pid, plabel, bg] of PATTERNS) {
@@ -877,7 +947,7 @@ function renderSubSection(tray, tab, subId) {
           if (isLocked("pat", pid)) {
             if (!tryUnlock(b, "pat", pid, plabel)) return;
           }
-          pushUndo(); zoey.pat = [pid, plabel]; refreshZoey();
+          pushUndo(); zoey.sketch = null; zoey.pat = [pid, plabel]; refreshZoey();
           sparkleChime(); spawnSparkles("outfit", "#ffd60a"); showShadeToast(plabel); renderTray();
         };
         grid.appendChild(b);
@@ -892,9 +962,7 @@ function renderSubSection(tray, tab, subId) {
       const grid = document.createElement("div");
       grid.className = "cardGrid";
       for (const [id, em, lbl] of shoes) {
-        const b = document.createElement("button");
-        b.className = "itemCard" + (zoey.shoe === id ? " picked" : "");
-        b.innerHTML = `<span class="itemEmoji">${em}</span>${lbl}`;
+        const b = pictureChoice(lbl, { ...zoey, shoe: id }, "shoe", zoey.shoe === id);
         b.onclick = () => {
           pushUndo(); zoey.shoe = id; refreshZoey();
           sparkleChime(); spawnSparkles("shoes", zoey.shoec && zoey.shoec[0]); showShadeToast(lbl); renderTray();
@@ -905,7 +973,7 @@ function renderSubSection(tray, tab, subId) {
 
       const cLabel = document.createElement("div");
       cLabel.className = "stripLabel";
-      cLabel.textContent = "Shoe Color (16 Shades)";
+      cLabel.textContent = "Shoe color";
       tray.appendChild(cLabel);
       tray.appendChild(makeColorSwatches(SHOECOL, zoey.shoec, val => {
         zoey.shoec = val; refreshZoey();
@@ -920,12 +988,12 @@ function renderSubSection(tray, tab, subId) {
       sunglasses: "🕶", heartsunglasses: "😍", starglasses: "🤩", earrings: "💍", necklace: "📿", scarf: "🧣", boa: "🦩",
       wings: "🧚‍♀️", butterflies: "🦋", wand: "🪄", purse: "👜"
     };
-    if (!isWideStudio() || subId === "head") {
+    if (zoey.accs.length) {
       const strip = document.createElement("div");
       strip.className = "controlStrip";
       const clr = document.createElement("button");
       clr.className = "miniPill";
-      clr.textContent = "✕ Take Off All Accessories (" + zoey.accs.length + " on)";
+      clr.textContent = "✕ Take off extras";
       clr.onclick = () => { pushUndo(); zoey.accs = []; refreshZoey(); ding(420, 0.2); renderTray(); };
       strip.appendChild(clr);
       tray.appendChild(strip);
@@ -958,14 +1026,9 @@ function renderSubSection(tray, tab, subId) {
 
   // ===== DEDICATED PETS TAB (1-Tap Visual Pet Picture Cards!) =====
   else if (tab === "pets") {
-    const pLabel = document.createElement("div");
-    pLabel.className = "stripLabel";
-    pLabel.textContent = "Tap a Cute Pet — It Hops Next to You on the Runway!";
-    tray.appendChild(pLabel);
-
     const grid = document.createElement("div");
     grid.className = "cardGrid";
-    for (const pet of PETS) {
+    for (const pet of [...PETS.slice(1), PETS[0]]) {
       const b = document.createElement("button");
       b.className = "picCard" + ((zoey.pet || "none") === pet.id ? " picked" : "");
       if (pet.id === "none") {
@@ -995,9 +1058,27 @@ function renderSubSection(tray, tab, subId) {
   // ===== STARS, EXPRESSIONS & CLOSET =====
   else if (tab === "cast") {
     if (subId === "stars") {
+      const walkTitle = document.createElement("div");
+      walkTitle.className = "stripLabel";
+      walkTitle.textContent = "Runway walk";
+      tray.append(walkTitle);
+      const buttons = choiceRow(tray, Object.entries(walks).map(([key, style]) => [key,style.label]),
+        zoey.walk, walk => {
+          if (zoey.walk === walk) return;
+          pushUndo();
+          zoey.walk = walk;
+          saveState();
+          setZoom("full");
+          showShadeToast(walks[walk].label);
+          respond(walk === "glide" ? "smile" : walk === "strut" ? "wink" : "grin");
+          sparkleChime();
+          renderTray();
+        }, "Runway walk");
+      buttons.id = "walkStyles";
+
       const cLabel = document.createElement("div");
       cLabel.className = "stripLabel";
-      cLabel.textContent = "Choose Your Playable Star (Each Saves Her/His Own Look!)";
+      cLabel.textContent = "Choose a star";
       tray.appendChild(cLabel);
 
       const grid = document.createElement("div");
@@ -1007,7 +1088,7 @@ function renderSubSection(tray, tab, subId) {
         card.className = "starCard" + (S.charId === ch.id ? " picked" : "");
         card.innerHTML = `<div class="charChipAvatar"><canvas width="832" height="1248"></canvas></div><span class="starName">${ch.emoji} ${ch.name}</span><span class="starSub">${ch.title}</span>`;
         if (isDollReady()) {
-          compositeDoll(card.querySelector("canvas"), loadCharLook(ch.id), 0, { includePet: false });
+          preview(card.querySelector("canvas"), loadCharLook(ch.id),"face",ch.id === S.charId);
         }
         card.onclick = () => selectCharacter(ch.id, true);
         grid.appendChild(card);
@@ -1023,6 +1104,7 @@ function renderSubSection(tray, tab, subId) {
         p.className = "miniPill" + ((zoey.expression || "smile") === ex.id ? " on" : "");
         p.textContent = ex.label;
         p.onclick = () => {
+          respond(null);
           pushUndo(); zoey.expression = ex.id; setZoom("face"); refreshZoey();
           sparkleChime(); spawnSparkles("face", "#ffd60a"); showShadeToast(ex.label); renderTray();
         };
@@ -1050,7 +1132,7 @@ function renderSubSection(tray, tab, subId) {
       strip.className = "controlStrip";
       const saveBtn = document.createElement("button");
       saveBtn.className = "miniPill on";
-      saveBtn.textContent = "📸 Save Current Look to Closet";
+      saveBtn.textContent = "📸 Save my look";
       saveBtn.onclick = () => {
         const snap = document.createElement("canvas");
         snap.width = 166;
@@ -1063,7 +1145,7 @@ function renderSubSection(tray, tab, subId) {
         S.lookbook.unshift({
           id: Date.now(),
           name: (theme ? theme.name : "Superstar") + " #" + (S.lookbook.length + 1),
-          look: clone(zoey),
+          look: {...clone(zoey),fingerPaintData:serializeFingerPaint()},
           thumb
         });
         if (S.lookbook.length > 12) S.lookbook.pop();
@@ -1081,22 +1163,25 @@ function renderSubSection(tray, tab, subId) {
       if (!list.length) {
         const empty = document.createElement("div");
         empty.style.cssText = "font-size:14px;color:#8338ec;padding:8px;";
-        empty.textContent = "Tap 'Save Current Look' above to build your fashion closet!";
+        empty.textContent = "Save a look to wear it again!";
         grid.appendChild(empty);
       } else {
         for (const item of list) {
           const card = document.createElement("div");
           card.className = "lookCard";
           card.innerHTML = `<img src="${item.thumb}" alt=""><span>${item.name}</span><button class="lookDel" title="Delete">×</button>`;
-          card.onclick = e => {
+          card.onclick = async e => {
             if (e.target.classList.contains("lookDel")) {
-              S.lookbook = S.lookbook.filter(x => x.id !== item.id);
-              saveState();
-              renderTray();
+              confirmChoice("Take this look out?", item.name, "Remove", () => {
+                S.lookbook = S.lookbook.filter(x => x.id !== item.id);
+                saveState();
+                renderTray();
+              });
               return;
             }
             pushUndo();
-            Object.assign(zoey, clone(item.look));
+            Object.assign(zoey,clone(DEF_LOOK),clone(item.look));
+            await restoreFingerPaint(item.look.fingerPaintData || null);
             refreshZoey();
             sparkleChime();
             showShadeToast("Loaded " + item.name);
@@ -1120,7 +1205,10 @@ function refreshHud() {
     : "Next show: " + v.name + " (" + S.wins + "/" + v.need + " wins)";
 }
 
-function startRound(withWelcome = false) {
+function startRound(withWelcome = false, fromBook = false) {
+  challenge = true;
+  refreshHud();
+  $("themeEnter").hidden = !fromBook && !zoey.sketch;
   const pool = THEMES.filter(t => t.id !== S.lastTheme);
   theme = rand(pool);
   S.lastTheme = theme.id;
@@ -1173,6 +1261,7 @@ function cpuStyle() {
   rival = RIVALS[rand(v.rivals)];
   const silly = Math.random() < rival.silly;
   cpu = Object.assign(clone(DEF_LOOK), {
+    walk: ["groove", "strut", "bounce", "glide"][RIVALS.indexOf(rival) % 4],
     skin: [rival.skin, ""], iris: [rival.iris, ""], hair: rival.hair, hairc: rival.hairc, streak: false,
     lips: rand(COLORS.lips), lipFinish: "gloss", shadow: rand(COLORS.shadow), blush: rand(COLORS.blush),
     linerStyle: Math.random() < 0.4 ? "cat" : "none", lashStyle: Math.random() < 0.4 ? "wispy" : "natural",
@@ -1196,12 +1285,15 @@ function renderTitleChars() {
   const strip = $("titleCharStrip");
   if (!strip) return;
   strip.replaceChildren();
+  compositeDoll($("titleArt"), zoey);
+  $("titleArtWrap").setAttribute("aria-label", "Dress up " + curChar().name);
   for (const ch of CHARACTERS) {
     const btn = document.createElement("button");
     btn.className = "charChip" + (S.charId === ch.id ? " on" : "");
-    btn.innerHTML = `<div class="charChipAvatar"><canvas width="832" height="1248"></canvas></div><span>${ch.emoji} ${ch.name}</span>`;
+    btn.innerHTML = `<div class="charChipAvatar"><canvas width="832" height="1248"></canvas></div><span>${ch.name}</span>`;
+    btn.setAttribute("aria-pressed", ch.id === S.charId);
     if (isDollReady()) {
-      compositeDoll(btn.querySelector("canvas"), loadCharLook(ch.id), 0, { includePet: false });
+      preview(btn.querySelector("canvas"), loadCharLook(ch.id), "face", ch.id === S.charId);
     }
     btn.onclick = () => {
       unlockAudio();
@@ -1238,6 +1330,7 @@ function startStarPoppers() {
   const icons = ["⭐", "💖", "💎", "🌟", "✨"];
   const spawnOne = () => {
     if (!$("screen-runway").classList.contains("on")) { stopStarPoppers(); return; }
+    if (runway3d.paused) return;
     const layer = $("starPopLayer");
     if (!layer) return;
     const el = document.createElement("div");
@@ -1245,8 +1338,8 @@ function startStarPoppers() {
     el.textContent = rand(icons);
     // Keep stars mostly flanking left/right so they don't cover her face
     const onLeft = Math.random() < 0.5;
-    el.style.left = (onLeft ? (6 + Math.random() * 24) : (68 + Math.random() * 24)) + "%";
-    el.style.top = (24 + Math.random() * 44) + "%";
+    el.style[onLeft ? "left" : "right"] = (1 + Math.random()*5) + "%";
+    el.style.top = (36 + Math.random() * 38) + "%";
     el.onpointerdown = e => {
       e.stopPropagation();
       if (el.classList.contains("popped")) return;
@@ -1256,6 +1349,7 @@ function startStarPoppers() {
       saveState();
       refreshHud();
       popNote(poppedStarsCount);
+      runway3d.cheer(onLeft ? -1 : 1);
       setHype(runwayHype + 14);
       if (pill) pill.textContent = "⭐ +" + poppedStarsCount;
       setTimeout(() => el.remove(), 360);
@@ -1278,6 +1372,21 @@ async function startRunwayShow() {
   const v = curVenue();
   const ch = curChar();
   const starName = ch.name;
+  $("skipRunwayBtn").textContent = challenge ? "★ Judges" : "★ Finish";
+  $("rwLoopBtn").hidden = !challenge;
+  $("screen-runway").classList.toggle("solo", !challenge);
+  if (!challenge) {
+    setHype(15);
+    showScreen("screen-runway");
+    $("venueName").textContent = v.name.toUpperCase();
+    $("walkerName").textContent = starName;
+    runway3d.buildVenue(v.id);
+    startStarPoppers();
+    playVoice("here_comes_" + ch.id);
+    startRunwayMusic();
+    runway3d.startLoopWalk(zoey);
+    return;
+  }
   cpuStyle();
   const rIdx = Math.max(0, RIVALS.indexOf(rival));
   const rivalVo = "rival_" + (RIVAL_VO_IDS[rIdx] || "sally");
@@ -1293,15 +1402,16 @@ async function startRunwayShow() {
 
   $("walkerName").textContent = starName;
   playVoiceSeq(["venue_welcome_" + v.id, "here_comes_" + ch.id]);
-  await runway3d.walkPerformer(zoey, true, () => {
+  $("rwLoopBtn").classList.remove("on");
+  const walked = await runway3d.walkPerformer(zoey, true, () => {
     if (!runwayAbort) playVoice("go_" + ch.id);
   });
-  if (runwayAbort) return;
+  if (!walked || runwayAbort) return;
 
   $("walkerName").textContent = rival.name;
   playVoice(rivalVo);
-  await runway3d.walkPerformer(cpu, false, () => {});
-  if (runwayAbort) return;
+  const finished = await runway3d.walkPerformer(cpu,false);
+  if (!finished || runwayAbort) return;
 
   stopStarPoppers();
   runway3d.stopLoop();
@@ -1346,7 +1456,19 @@ function buildCompliments(themeLines) {
   (zoey.accs || []).forEach(a => pool.push({ text: "The " + ACCN[a] + "! Adorable!", cat: "acc" }));
   pool.sort(() => Math.random() - 0.5);
 
-  const out = themeLines.slice(0, 2).map(t => ({ text: t, cat: "theme" }));
+  const out = [];
+  if (zoey.sketch) {
+    const matchingBow = zoey.sketch.bow && zoey.pet && zoey.pet !== "none";
+    const text = matchingBow ? "I spotted your drawing on the outfit AND the little bow!"
+      : "You turned your drawing into a whole outfit!";
+    out.push({ text, cat: "outfit" });
+  }
+  if (hasFingerPaint()) {
+    out.push({ text: "You painted that makeup by hand! I love your colors!", cat: "makeup" });
+  }
+  for (const text of themeLines.slice(0, Math.min(2, 3 - out.length))) {
+    out.push({ text, cat: "theme" });
+  }
   while (out.length < 3 && pool.length) out.push(pool.pop());
   while (out.length < 3) {
     out.push({ text: rand(["What a superstar smile!", "The confidence! Wow!", "Pure fashion magic!"]), cat: "gen" });
@@ -1364,6 +1486,7 @@ function cheerJudge(idx) {
 
 async function showResults() {
   const myRun = ++resultsRunId;
+  stopVoice();
   showScreen("screen-results");
   ["zc0", "zc1", "zc2", "cc0", "cc1", "cc2"].forEach(id => {
     $(id).classList.remove("flip");
@@ -1375,7 +1498,7 @@ async function showResults() {
   $("againBtn").style.visibility = "hidden";
 
   compositeDoll($("lblZ"), zoey, 0, { includePet: false });
-  compositeDoll($("lblC"), cpu, 0, { includePet: false });
+  compositeDoll($("lblC"), cpu, 0, { includePet:false, includeFingerPaint:false });
   const ch = curChar();
   const starName = ch.name;
   $("lblZName").textContent = starName;
@@ -1399,6 +1522,7 @@ async function showResults() {
     cheerJudge(i);
     $("bubble").textContent = nice[i].text;
     playVoice(judgeIds[i] + "_" + nice[i].cat);
+    compositeDoll($("lblZ"), { ...zoey, expression: ["wow","grin","joy"][i] }, 0, {includePet:false});
     $("zc" + i).textContent = z[i];
     $("zc" + i).classList.add("flip");
     ding(900 + i * 150, 0.35);
@@ -1461,6 +1585,9 @@ async function showResults() {
   await waitVoice(850, 6500);
   if (myRun !== resultsRunId) return;
 
+  compositeDoll($("lblZ"), { ...zoey, expression: zoeyWins ? "joy" : "smile" }, 0, {includePet:false});
+  compositeDoll($("lblC"), { ...cpu, expression: zoeyWins ? "smile" : "grin" }, 0,
+    {includePet:false, includeFingerPaint:false});
   if (zoeyWins) {
     $("banner").textContent = starName.toUpperCase() + " WINS!";
     $("banner").classList.add("show");
@@ -1528,26 +1655,124 @@ function confettiBurst() {
 }
 
 // ---------- Wiring All Controls ----------
-$("muteBtn").onclick = () => {
-  setMuted(!isMuted());
-  $("muteBtn").textContent = isMuted() ? "🔇" : "🔊";
-};
+function updateSound() {
+  const icon = isMuted() ? "muted" : "sound";
+  setIcon($("muteBtn"), icon);
+  $("muteBtn").setAttribute("aria-label", isMuted() ? "Turn sound on" : "Turn sound off");
+  setIcon($("studioSound").firstElementChild, icon);
+  $("studioSound").lastChild.nodeValue = isMuted() ? "Sound off" : "Sound on";
+}
 
-$("startBtn").onclick = () => {
+$("studioSound").onclick = $("muteBtn").onclick = () => {
   unlockAudio();
-  ding(880);
+  setMuted(!isMuted());
+  S.muted = isMuted();
+  if (isDollReady()) saveState();
+  if (runway3d.running && !S.muted) startRunwayMusic();
+  updateSound();
+  ding(800,.2);
+};
+setMuted(S.muted);
+updateSound();
+
+function leaveStage() {
+  runwayAbort = true;
+  resultsRunId++;
+  stopVoice();
+  stopStarPoppers();
+  runway3d.stopLoop();
+}
+
+function goHome() {
+  leaveStage();
+  saveState();
+  challenge = false;
+  refreshHud();
+  renderTitleChars();
+  showScreen("screen-title");
+}
+
+function enterStudio(tab, sub) {
+  stopVoice();
+  $("themePill").hidden = !challenge;
+  showScreen("screen-studio");
+  chooseTab(tab,sub);
+  refreshZoey(false);
+}
+
+function freePlay(activity) {
+  unlockAudio();
+  challenge = false;
+  const drawing = activity === "draw";
+  enterStudio(drawing ? "clothes" : activity);
+  if (drawing) $("sketchBtn").click();
+  else if (activity === "clothes" && !saidWelcome) { playVoice("welcome_title"); saidWelcome = true; }
+  else playVoice("starring_" + curChar().id);
+}
+
+$("titleArtWrap").onclick = $("startBtn").onclick = () => freePlay("clothes");
+document.querySelectorAll("[data-play]").forEach(b => b.onclick = () => freePlay(b.dataset.play));
+
+$("challengeBtn").onclick = $("studioChallenge").onclick = () => {
+  unlockAudio();
   startRound(true);
 };
+$("themeGo").onclick = () => enterStudio("clothes");
+$("themeDraw").onclick = () => {
+  enterStudio("clothes");
+  $("sketchBtn").click();
+};
+$("themeEnter").onclick = () => {
+  $("themePill").hidden = false;
+  $("runwayBtn").click();
+};
+for (const id of ["homeBtn","themeHome","showHomeBtn","resultsHome","bowHome"]) $(id).onclick = goHome;
 
-$("themeGo").onclick = () => {
+for (const button of document.querySelectorAll("[data-close]")) {
+  button.onclick = () => button.closest("dialog").close();
+}
+$("moreBtn").onclick = () => {
+  $("studioChallenge").hidden = challenge;
+  $("studioMenu").showModal();
+};
+$("showSettings").onclose = () => runway3d.setPaused(false);
+$("showSettingsBtn").onclick = () => {
+  runway3d.setPaused(true);
+  $("showSettings").showModal();
+};
+$("closetBtn").onclick = () => {
+  $("studioMenu").close();
+  chooseTab("cast","saved");
+};
+$("zoomBtn").onclick = () => {
+  setZoom($("studioViewport").classList.contains("zoom-full") ? "face" : "full");
+  ding(700,.12);
+};
+
+// A solo show has no timer or rival. Celebrate the child's choices and
+// let them decide when to take a bow, perform again or change the look.
+function takeBow() {
+  leaveStage();
+  const pet = PETS.find(p => p.id === zoey.pet && p.id !== "none");
+  const award = zoey.sketch ? "Artist award!" : pet ? "Best friends!" :
+    zoey.customStamps.length || hasFingerPaint() ? "Makeup magic!" : "Style star!";
+  $("awardName").textContent = award;
+  $("awardLine").textContent = pet ? curChar().name + " & " + pet.name : curChar().name;
+  compositeDoll($("awardArt"), { ...zoey, expression:"joy" });
+  $("awardStars").textContent = "⭐ +" + (1 + poppedStarsCount);
+  // Tapped stars have already been credited. Add just the show star.
+  S.stars++;
+  saveState();
+  showScreen("screen-bow");
+  fanfare();
+  applause(1);
+  confettiBurst();
+}
+
+$("bowStudio").onclick = () => enterStudio("clothes");
+$("encoreBtn").onclick = () => {
   unlockAudio();
-  stopVoice();
-  ding(1000);
-  showScreen("screen-studio");
-  setZoom("face");
-  renderSubPills();
-  renderTray();
-  refreshZoey(false);
+  startRunwayShow();
 };
 
 $("runwayBtn").onclick = () => {
@@ -1557,23 +1782,18 @@ $("runwayBtn").onclick = () => {
 };
 
 $("skipRunwayBtn").onclick = () => {
+  if (!challenge) return takeBow();
+  if (!cpu) cpuStyle();
   runwayAbort = true;
   stopStarPoppers();
   runway3d.stopLoop();
-  stopRunwayMusic();
   showResults();
 };
 
 // Live 3D Runway Controls (Studio back, DJ Beat, Camera Angle, Slow-Mo, Loop Walk!)
 $("rwBackStudio").onclick = () => {
-  runwayAbort = true;
-  stopStarPoppers();
-  runway3d.stopLoop();
-  stopRunwayMusic();
-  showScreen("screen-studio");
-  renderSubPills();
-  renderTray();
-  refreshZoey(false);
+  leaveStage();
+  enterStudio(currentTab,currentSub);
 };
 
 // 4-Track Runway DJ Jukebox Switcher!
@@ -1606,6 +1826,7 @@ $("rwSlowBtn").onclick = () => {
 };
 
 $("rwLoopBtn").onclick = () => {
+  $("showSettings").close();
   runwayAbort = true;
   $("walkerName").textContent = curChar().name + " (Walk Loop)";
   runway3d.startLoopWalk(zoey);
@@ -1615,16 +1836,15 @@ $("rwLoopBtn").onclick = () => {
 
 // Interactive Runway Pose Buttons (fill Crowd Hype Meter + burst 3D Hearts/Stars/Twirl!)
 const firePose = kind => {
-  runway3d.triggerEmote(kind);
+  if (!runway3d.triggerEmote(kind)) return;
   setHype(runwayHype + 28);
   haptic("medium");
 };
+runway3d.onTap = firePose;
 $("poseKissBtn").onclick = () => firePose("kiss");
 $("posePeaceBtn").onclick = () => firePose("peace");
-$("poseTwirlBtn").onclick = () => {
-  runwayAbort = true;
-  firePose("twirl");
-};
+$("poseTwirlBtn").onclick = () => firePose("twirl");
+$("posePetBtn").onclick = () => firePose("pet");
 
 // ---------- 🧪 QUICK TEST / PREVIEW PANEL ----------
 const SHOWCASE_PRESETS = {
@@ -1742,6 +1962,7 @@ function setupTestPanel() {
   drawer.querySelectorAll("[data-jump]").forEach(btn => {
     btn.onclick = () => {
       const target = btn.dataset.jump;
+      challenge = true;
       drawer.classList.remove("on");
       $("cover").classList.remove("on");
       runwayAbort = true;
@@ -1754,6 +1975,7 @@ function setupTestPanel() {
         refreshHud();
         showScreen("screen-title");
       } else if (target === "studio") {
+        $("themePill").hidden = false;
         $("pillDot").style.background = theme.bg;
         $("pillName").textContent = theme.name;
         showScreen("screen-studio");
@@ -1817,7 +2039,7 @@ function setupTestPanel() {
     showShadeToast("🔓 Everything Unlocked + 100★!");
   };
 }
-setupTestPanel();
+if (testing) setupTestPanel();
 
 $("againBtn").onclick = () => {
   unlockAudio();
@@ -1827,25 +2049,28 @@ $("againBtn").onclick = () => {
   startRound(false);
 };
 
-// Tabs
+// One active shelf on every device, including after rotation.
+function chooseTab(tab, sub = SUB_CONFIG[tab][0].id, sound = true) {
+  currentTab = tab;
+  currentSub = sub;
+  document.querySelectorAll("#mainTabs .tabBtn").forEach(b => {
+    b.classList.toggle("on", b.dataset.tab === tab);
+    b.setAttribute("aria-pressed", b.dataset.tab === tab);
+  });
+  setBrush(sub === "paint");
+  $("trayContent").scrollTop = 0;
+  setZoom(tab === "makeup" ? "face" : tab === "hair" || sub === "head" ? "head" : "full");
+  if (sound) ding(760, 0.14);
+  renderSubPills();
+  renderTray();
+}
 document.querySelectorAll("#mainTabs .tabBtn").forEach(btn => {
-  btn.onclick = () => {
-    document.querySelectorAll("#mainTabs .tabBtn").forEach(b => b.classList.remove("on"));
-    btn.classList.add("on");
-    currentTab = btn.dataset.tab;
-    currentSub = SUB_CONFIG[currentTab][0].id;
-    if (currentTab === "makeup") setZoom("face");
-    else if (currentTab === "hair") setZoom("head");
-    else setZoom("full");
-    ding(760, 0.18);
-    renderSubPills();
-    renderTray();
-  };
+  btn.onclick = () => chooseTab(btn.dataset.tab);
 });
 
 // Stage Dock Zoom & Lighting Backdrop Switchers
 document.querySelectorAll("#stageSideLeft .dockPill").forEach(btn => {
-  btn.onclick = () => { setZoom(btn.dataset.zoom); ding(700, 0.15); };
+  btn.onclick = () => { setZoom(btn.dataset.zoom); $("studioMenu").close(); ding(700, 0.15); };
 });
 document.querySelectorAll("#stageSideRight .dockPill").forEach(btn => {
   btn.onclick = () => {
@@ -1854,17 +2079,9 @@ document.querySelectorAll("#stageSideRight .dockPill").forEach(btn => {
     const scr = $("screen-studio");
     scr.classList.remove("bg-day", "bg-glam", "bg-gold", "bg-night");
     scr.classList.add("bg-" + btn.dataset.bg);
+    $("studioMenu").close();
     ding(820, 0.15);
   };
-});
-
-let lastWide = isWideStudio();
-window.addEventListener("resize", () => {
-  const w = isWideStudio();
-  if (w !== lastWide) {
-    lastWide = w;
-    if ($("screen-studio").classList.contains("on")) renderTray();
-  }
 });
 
 // Undo (restores both wardrobe state AND Rust WASM finger-paint layer!)
@@ -1899,6 +2116,7 @@ $("surpriseBtn").onclick = () => {
   zoey.style = rand(Object.keys(FITN));
   zoey.dress = rand(DRESSCOL);
   const availPats = PATTERNS.filter(p => !isLocked("pat", p[0]));
+  zoey.sketch = null;
   zoey.pat = Math.random() < 0.75 ? [rand(availPats)[0], ""] : null;
   zoey.shoe = rand(Object.keys(SHOEN));
   zoey.shoec = rand(SHOECOL);
@@ -1911,38 +2129,24 @@ $("surpriseBtn").onclick = () => {
   showShadeToast("🎲 Surprise Makeover!");
 };
 
-// Before / After Bare Face Peek (hold or click toggle)
-const peekBtn = $("peekBtn");
-const setPeek = on => {
-  peekingBare = on;
-  peekBtn.classList.toggle("active", on);
+// Before / After
+$("peekBtn").onclick = () => {
+  $("studioMenu").close();
+  peekingBare = true;
   refreshZoey(false);
+  showShadeToast("Before");
+  setTimeout(() => {
+    peekingBare = false;
+    refreshZoey(false);
+    if ($("screen-studio").classList.contains("on")) showShadeToast("After!");
+  }, 1100);
 };
-peekBtn.onpointerdown = () => setPeek(true);
-peekBtn.onpointerup = () => setPeek(false);
-peekBtn.onpointerleave = () => { if (peekingBare) setPeek(false); };
 
-// Protected 2-tap Safe Clear (never accidental for a 5-year-old!)
-let clearArmed = false;
-let clearTimer = null;
 $("clearAllBtn").onclick = () => {
-  const btn = $("clearAllBtn");
-  if (!clearArmed) {
-    clearArmed = true;
-    btn.classList.add("armed");
-    btn.textContent = "Tap Again?";
-    ding(380, 0.15);
-    clearTimer = setTimeout(() => {
-      clearArmed = false;
-      btn.classList.remove("armed");
-      btn.textContent = "🗑 Clear";
-    }, 3000);
-    return;
-  }
-  clearTimeout(clearTimer);
-  clearArmed = false;
-  btn.classList.remove("armed");
-  btn.textContent = "🗑 Clear";
+  $("studioMenu").close();
+  confirmChoice("A fresh look?", "You can undo it.", "↺ Fresh look", resetLook);
+};
+function resetLook() {
   pushUndo();
   clearFingerPaint();
   Object.assign(zoey, clone(DEF_LOOK), clone(curChar().starter));
@@ -1952,8 +2156,8 @@ $("clearAllBtn").onclick = () => {
   renderTray();
   ding(440, 0.25);
   playVoice("fresh_start");
-  showShadeToast("Reset to starter look");
-};
+  showShadeToast("Fresh look!");
+}
 
 // Title screen Reset Career
 let resetArmed = false;
@@ -2118,7 +2322,9 @@ function openPhotoBooth() {
   for (const fr of BOOTH_FRAMES) {
     const b = document.createElement("button");
     b.className = "miniPill" + (activeBoothFrame === fr.id ? " on" : "");
-    b.textContent = fr.label;
+    b.textContent = fr.label.split(" ")[0];
+    b.setAttribute("aria-label", fr.label);
+    b.setAttribute("aria-pressed", activeBoothFrame === fr.id);
     b.onclick = () => {
       activeBoothFrame = fr.id;
       ding(820, 0.16);
@@ -2130,7 +2336,7 @@ function openPhotoBooth() {
   $("boothModal").classList.add("on");
 }
 
-$("boothOpenBtn").onclick = () => { unlockAudio(); openPhotoBooth(); };
+$("boothOpenBtn").onclick = () => { $("studioMenu").close(); unlockAudio(); openPhotoBooth(); };
 $("closeBoothBtn").onclick = () => $("boothModal").classList.remove("on");
 $("snapBoothBtn").onclick = () => {
   unlockAudio();
@@ -2146,7 +2352,6 @@ $("snapBoothBtn").onclick = () => {
 let activePointerId = null;
 let lastPt = null;
 let dragMoved = false;
-let paintChimeTick = 0;
 
 function canvasCoords(e) {
   const canvas = $("studioCanvas");
@@ -2170,18 +2375,30 @@ function doFingerPaintSegment(x0, y0, x1, y1) {
     : (brushTool === "glitter" ? BRUSH_MODES.glitter : BRUSH_MODES.airbrush);
   const isRainbow = brushTool === "rainbow" || (brushColor && String(brushColor[0]).startsWith("url"));
 
-  paintMakeupStroke(x0, y0, x1, y1, {
+  const applied = paintMakeupStroke(x0, y0, x1, y1, {
     hex: (brushColor && brushColor[0]) || "#ff4d94",
     radius: brushSize,
-    strength: 0.9,
+    strength: brushTool === "eraser" ? 1 : ({eyes:.44, lips:.68, cheeks:.29, face:.76})[brushZone],
+    seed: strokeSeed,
+    mirror: mirrorBrush && (brushZone === "eyes" || brushZone === "cheeks"),
     zone: zoneMap[brushZone] || PAINT_ZONES.eyes,
     mode,
     rainbow: isRainbow
   });
+  if (!applied) return;
+  if (strokeStart) {
+    undoStack.push(strokeStart);
+    if (undoStack.length > 20) undoStack.shift();
+    strokeStart = null;
+    ding(930,.09);
+  }
+  if (brushZone === "lips" && brushTool !== "eraser") zoey.paintedLips = true;
   refreshZoey(false);
 }
 
 $("studioCanvas").addEventListener("pointerdown", e => {
+  if (activePointerId !== null || e.button !== 0) return;
+  stopDemo();
   const pt = canvasCoords(e);
   if (!pt) return;
   const { x: cx, y: cy } = pt;
@@ -2201,17 +2418,15 @@ $("studioCanvas").addEventListener("pointerdown", e => {
 
   // 2. Rust WASM "Never-Outside-the-Lines" Finger-Paint Brush!
   if (fingerPaintOn) {
-    pushUndo();
-    if (brushTool !== "eraser") {
-      if (brushZone === "lips") zoey.lips = null;
-      else if (brushZone === "eyes") zoey.shadow = null;
-    }
+    strokeStart = {...clone(zoey), _paint: serializeFingerPaint()};
+    strokeSeed = Math.floor(Math.random() * 1000000);
+    $("brushAnim").innerHTML = applicator(brushZone, brushTool, brushColor[0]);
+    moveApplicator($("brushAnim"), e, pt);
     activePointerId = e.pointerId;
     try { $("studioCanvas").setPointerCapture(e.pointerId); } catch (_) {}
     lastPt = { x: cx, y: cy };
     dragMoved = false;
     doFingerPaintSegment(cx, cy, cx + 0.1, cy + 0.1);
-    ding(980 + Math.random() * 260, 0.12);
     return;
   }
 
@@ -2231,9 +2446,8 @@ $("studioCanvas").addEventListener("pointermove", e => {
   if (Math.hypot(dx, dy) > 4) dragMoved = true;
 
   if (fingerPaintOn) {
+    moveApplicator($("brushAnim"),e,pt);
     doFingerPaintSegment(lastPt.x, lastPt.y, pt.x, pt.y);
-    paintChimeTick++;
-    if (paintChimeTick % 9 === 0) ding(1040 + (paintChimeTick % 5) * 110, 0.08);
     lastPt = pt;
     return;
   }
@@ -2251,8 +2465,13 @@ const finishStudioPointer = e => {
   const pt = canvasCoords(e) || lastPt;
   activePointerId = null;
 
+  $("brushAnim").classList.remove("active");
   if (fingerPaintOn) {
-    saveState();
+    if (strokeStart && e.type === "pointerup" && brushTool !== "eraser") {
+      showShadeToast("Try here!");
+      showStroke(brushZone);
+    } else if (!strokeStart) saveState();
+    strokeStart = null;
     renderTray();
     lastPt = null;
     return;
@@ -2267,23 +2486,21 @@ const finishStudioPointer = e => {
       spawnSparkles("shoes", "#ff5fa2");
       const petObj = PETS.find(p => p.id === zoey.pet);
       showShadeToast((petObj ? petObj.emoji + " " + petObj.name : "Pet") + " loves you! 💖");
+      respond("wow");
       const start = performance.now();
       const hopAnim = now => {
         const p = Math.min(1, (now - start) / 420);
+        if (zoey.pet !== petObj?.id || !$("screen-studio").classList.contains("on")) return;
         compositeDoll(canvas, getDisplayLook(), blinkAmount, { petHop: p * Math.PI * 2 });
         if (p < 1) requestAnimationFrame(hopAnim);
-        else refreshZoey(false);
+        else respond("joy",550);
       };
       requestAnimationFrame(hopAnim);
     } else if (cy < 580) {
       sparkleChime();
       joltStudioPhysics(6, -5);
       spawnSparkles("face", "#ffd60a");
-      const prev = zoey.expression;
-      if (prev !== "wink") {
-        compositeDoll(canvas, Object.assign(clone(getDisplayLook()), { expression: "wink" }), 0);
-        setTimeout(() => refreshZoey(false), 420);
-      }
+      respond(zoey.expression === "wink" ? "joy" : "wink",500);
     }
   }
   lastPt = null;
@@ -2291,6 +2508,7 @@ const finishStudioPointer = e => {
 
 $("studioCanvas").addEventListener("pointerup", finishStudioPointer);
 $("studioCanvas").addEventListener("pointercancel", finishStudioPointer);
+$("studioCanvas").addEventListener("lostpointercapture", finishStudioPointer);
 
 // Magazine Cover Exporters
 $("saveCoverBtn").onclick = () => {
@@ -2306,17 +2524,26 @@ $("saveVideoBtn").onclick = async () => {
 };
 $("closeCoverBtn").onclick = () => {
   $("cover").classList.remove("on");
-  $("againBtn").style.visibility = "visible";
+  $("againBtn").click();
 };
 
 // ---------- Boot & Preload Optimized Assets (3.3 MB total!) ----------
 refreshHud();
 $("loadBarWrap").style.display = "block";
-  preloadDollAssets((loaded, total) => {
-    $("loadBar").style.width = Math.round((loaded / total) * 100) + "%";
-  }).then(async () => {
-    $("loadBarWrap").style.display = "none";
-    if (zoey.fingerPaintData) await restoreFingerPaint(zoey.fingerPaintData);
-    renderTitleChars();
+preloadDollAssets((loaded, total) => {
+  $("loadBar").style.width = Math.round((loaded / total) * 100) + "%";
+}).then(async () => {
+  if (zoey.fingerPaintData) await restoreFingerPaint(zoey.fingerPaintData);
+  renderTitleChars();
+  refreshZoey(false);
+  $("loadBarWrap").style.display = "none";
+  document.querySelectorAll("#screen-title button").forEach(b => b.disabled = false);
+  if (location.hash === "#draw") {
+    challenge = false;
+    $("themePill").hidden = true;
+    showScreen("screen-studio");
+    chooseTab("clothes", "fit", false);
     refreshZoey(false);
-  });
+    $("sketchBtn").click();
+  }
+});

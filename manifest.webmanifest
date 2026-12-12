@@ -1,0 +1,15 @@
+{
+  "name": "Zoey’s Sparkle Studio",
+  "short_name": "Zoey’s Studio",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffe2e7",
+  "theme_color": "#ffc5db",
+  "icons": [
+    { "src": "assets/sparkle-studio-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/sparkle-studio-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    { "name": "Draw an outfit", "url": "./#draw" }
+  ]
+}
